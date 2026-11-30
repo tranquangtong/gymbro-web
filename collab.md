@@ -45,6 +45,8 @@
   teammate has a better tool.
 - agy edits UI → codex (or lead) runs `npm run check && npm test` before merge.
 - A change touching both UI and logic: codex does src/core|data|worker first, then agy wires UI.
+- **Testing scope** — Teammates test only the parts related to their changed files in the same turn. Skip unrelated tests and full-suite runs. Before merging, the lead only smoke-tests syntax and touched tests. This saves time and tokens.
+- **Watching progress** — `<project root>/live.md` is the live newest-first log (`~/.ai-bridge/bin/ai-bridge ps` for one line). Git excludes it, and only `collab-clean` clears it; no watchers/subagents/terminals.
 
 ## Handoffs
 - Location: next to the work, or repo root (`HANDOFF - <topic>.md`)
