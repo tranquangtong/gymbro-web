@@ -557,22 +557,24 @@ function initScrollTop(){
   let observer=null;
   const observe=()=>{
     observer?.disconnect();
-    if(typeof IntersectionObserver==='function'){
-      observer=new IntersectionObserver(entries=>{
-        const entry=entries[entries.length-1];
-        if(entry)setVisible(!entry.isIntersecting);
-      },{root:phoneChart.matches?shell:null,rootMargin:'400px 0px 0px 0px',threshold:0});
-      observer.observe(sentinel);
-    }
+    observer=new IntersectionObserver((entries,source)=>{
+      if(source!==observer)return;
+      const entry=entries[entries.length-1];
+      if(entry)setVisible(!entry.isIntersecting);
+    },{root:phoneChart.matches?shell:null,rootMargin:'400px 0px 0px 0px',threshold:0});
+    observer.observe(sentinel);
   };
-  observe();
-  phoneChart.addEventListener?.('change',observe);
-  if(typeof IntersectionObserver!=='function'){
+  if(typeof IntersectionObserver==='function'){
+    observe();
+    phoneChart.addEventListener?.('change',observe);
+  }else{
     let frame=0;
     const sync=()=>{frame=0;setVisible((phoneChart.matches?shell.scrollTop:window.scrollY)>400);};
     const onScroll=()=>{if(!frame)frame=requestAnimationFrame(sync);};
     window.addEventListener('scroll',onScroll,{passive:true});
     shell.addEventListener('scroll',onScroll,{passive:true});
+    phoneChart.addEventListener?.('change',onScroll);
+    onScroll();
   }
   btn.addEventListener('click',()=>{
     const behavior=matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth';
