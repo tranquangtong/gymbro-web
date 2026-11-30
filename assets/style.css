@@ -68,7 +68,7 @@ h1,h2,h3{line-height:1.2}
 .nav-link svg{width:20px;height:20px}
 .nav-link:hover{background:var(--surface-2);color:var(--ink)}
 .nav-link.active{background:var(--surface-2);color:var(--ink);font-weight:600}
-.shell{margin-left:220px;min-height:100dvh}
+.shell{position:relative;margin-left:220px;min-height:100dvh}
 .topbar{height:60px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 32px;border-bottom:1px solid var(--line);background:var(--bg)}
 .breadcrumb{font-size:14px;color:var(--muted)}
 .breadcrumb span{margin:0 8px;color:var(--line-strong)}
@@ -943,7 +943,7 @@ body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 /* Accessibility: users who ask for less transparency get solid surfaces. */
 @media (prefers-reduced-transparency:reduce){
   body::before{display:none}
-  .card,.sidebar{background:var(--surface)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+  .card,.sidebar,.scroll-top{background:var(--surface)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
 }
 
 /* "Thêm món" / "Thêm bài tập" (Hôm nay, Ăn uống, Tập luyện): the #31 design, kept as is.
@@ -1399,4 +1399,28 @@ body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 }
 @media (prefers-reduced-motion:reduce){
   .week-day,.week-tip-btn{transition:none}
+}
+
+/* Floating scroll-to-top button: fixed bottom-right, clears mobile nav and floating log actions. */
+.scroll-top-sentinel{position:absolute;top:0;left:0;width:1px;height:1px;pointer-events:none}
+.scroll-top{position:fixed;right:max(24px,env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom));z-index:25;display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid var(--line-strong);border-radius:50%;background:var(--surface);color:var(--ink);box-shadow:var(--gs-drop);opacity:0;visibility:hidden;pointer-events:none;transform:translateY(12px)}
+.scroll-top svg{width:20px;height:20px}
+.scroll-top.visible{opacity:1;visibility:visible;pointer-events:auto;transform:translateY(0)}
+.scroll-top:hover{border-color:var(--accent);color:var(--accent)}
+.scroll-top:active{transform:scale(.94)}
+.scroll-top:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+body:has(dialog[open]) .scroll-top{opacity:0;visibility:hidden;pointer-events:none}
+body:has(.floating-log-actions):not(:has(.day-row .floating-log-actions)) .scroll-top{bottom:calc(92px + env(safe-area-inset-bottom))}
+@supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
+  .scroll-top{background:var(--glass);border-color:var(--glass-line);-webkit-backdrop-filter:var(--glass-filter);backdrop-filter:var(--glass-filter);box-shadow:var(--glass-rim),var(--glass-drop)}
+}
+@media (max-width:620px){
+  .scroll-top{right:calc(16px + env(safe-area-inset-right));bottom:calc(84px + env(safe-area-inset-bottom))}
+  body:has(.floating-log-actions) .scroll-top{bottom:calc(152px + env(safe-area-inset-bottom))}
+}
+@media (prefers-reduced-motion:no-preference){
+  .scroll-top{transition:opacity .2s ease,transform .2s ease,visibility .2s ease,border-color .15s,color .15s}
+}
+@media (prefers-reduced-motion:reduce){
+  .scroll-top,.scroll-top:active{transform:none;transition:none}
 }
