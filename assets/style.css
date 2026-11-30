@@ -549,8 +549,12 @@ dialog::backdrop{background:var(--scrim)}
 .estimate-warning{color:var(--warn-text);background:var(--warn-bg);padding:8px 10px;border-radius:8px}
 
 /* New release available */
-.update-banner{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:40;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);padding:10px 12px 10px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:var(--shadow)}
+.update-banner{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:40;display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100vw - 32px);flex-wrap:wrap;padding:10px 12px 10px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:var(--shadow)}
 @media (min-width:621px){.update-banner{bottom:24px}}
+@media (max-width:620px){
+  .update-banner{bottom:calc(140px + env(safe-area-inset-bottom))}
+  body:has(.floating-log-actions) .update-banner{bottom:calc(208px + env(safe-area-inset-bottom))}
+}
 .estimate-steps details.prompt-details{margin:8px 0 0}
 
 

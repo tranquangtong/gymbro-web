@@ -11,9 +11,9 @@ const github='https://tranquangtong.github.io/gymbro-web/';
 const workers='https://gymbro-web.example.workers.dev/';
 const request=(url,options={})=>({url,method:'GET',headers:new Headers(),...options});
 
-function worker(scope,{fetch,caches,navigationPreload}={}){
+function worker(scope,{fetch,caches,navigationPreload,skipWaiting}={}){
   const listeners={};
-  const context={self:{registration:{scope,navigationPreload},addEventListener:(event,fn)=>{listeners[event]=fn;}},
+  const context={self:{registration:{scope,navigationPreload},skipWaiting,addEventListener:(event,fn)=>{listeners[event]=fn;}},
     URL,Request,Response,fetch,caches};
   runInNewContext(script,context);
   return {listeners,route:context.requestStrategy,precache:runInNewContext('PRECACHE',context)};
@@ -85,6 +85,22 @@ test('installation precaches the release in one batch relative to the registrati
     assert.ok(requests.some(req=>req.url===scope));
     assert.ok(requests.every(req=>req.cache==='reload'&&req.redirect==='error'));
   }
+});
+
+test('only SKIP_WAITING messages request activation and extend the event lifetime',async()=>{
+  let calls=0;
+  const activation=Promise.resolve();
+  const {listeners}=worker(github,{skipWaiting:()=>{calls++;return activation;}});
+  const lifetimes=[];
+  const waitUntil=promise=>lifetimes.push(promise);
+  listeners.message({waitUntil});
+  listeners.message({data:{type:'OTHER'},waitUntil});
+  assert.deepEqual(lifetimes,[]);
+  assert.equal(calls,0);
+  listeners.message({data:{type:'SKIP_WAITING'},waitUntil});
+  assert.deepEqual(lifetimes,[activation]);
+  await Promise.all(lifetimes);
+  assert.equal(calls,1);
 });
 
 test('a 307 response for any precache request rejects installation',async()=>{

@@ -1,5 +1,5 @@
 // Bump package.json and CACHE_VERSION for every user-facing release because pinned assets stay in the release cache until a new worker installs.
-const CACHE_VERSION='gymbro-v2.24.0';
+const CACHE_VERSION='gymbro-v2.24.1';
 const SHELL='./';
 const PRECACHE=[
   SHELL,'manifest.webmanifest',
@@ -52,6 +52,10 @@ self.addEventListener('install',event=>{
   )));
 });
 
+self.addEventListener('message',event=>{
+  if(event.data?.type==='SKIP_WAITING')event.waitUntil(self.skipWaiting());
+});
+
 self.addEventListener('activate',event=>{
   event.waitUntil(Promise.all([
     self.registration.navigationPreload?.enable().catch(()=>{}),
@@ -61,7 +65,7 @@ self.addEventListener('activate',event=>{
   ]));
 });
 
-// The default waiting lifecycle keeps this release available to open windows.
+// While an update waits, open windows continue using this release.
 // The network can refresh entries with identical contents during a deploy.
 // Changed bytes belong to the next release's cache.
 async function networkFirst(event,cache){
