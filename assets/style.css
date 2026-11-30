@@ -903,8 +903,8 @@ body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 /* backdrop-filter gives each card its own stacking context, so a card with an open menu or
    macro popover is lifted above the cards after it; otherwise they would cover the overflow. */
 .card{position:relative}
-.card:has(.row-menu[open]),.card:has(.macro-dial.open),.card:has(.dial-trigger:focus-visible),.card:has(.week-col.tip-open),.card:has(.week-col:focus-within){z-index:20}
-@media (hover:hover){.card:has(.macro-dial:hover),.card:has(.week-col:not(.future):hover){z-index:20}}
+.card:has(.row-menu[open]),.card:has(.macro-dial.open),.card:has(.dial-trigger:focus-visible),.card:has(.week-col.tip-open){z-index:20}
+@media (hover:hover){.card:has(.macro-dial:hover){z-index:20}}
 /* Small surfaces inside cards: glass tint and rim, no extra blur. */
 .chart-stat,.cal-notes,.cal-figure,.segmented{background:var(--gi-bg);box-shadow:var(--gi-rim)}
 .segmented button.selected{background:var(--gb-bg);box-shadow:var(--gb-rim)}
@@ -1294,7 +1294,7 @@ body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 .week-label{font-family:var(--font-display);font-size:26px;font-weight:700;line-height:1.15;padding:0 4px}
 .week-board{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;align-items:stretch}
 .week-col{position:relative;display:flex;flex-direction:column;min-width:0}
-.week-day{position:relative;display:flex;flex-direction:column;align-items:stretch;gap:8px;width:100%;height:100%;min-width:0;padding:10px 8px 9px;border:1px solid var(--line);border-top:4px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.week-col>.week-day{position:relative;display:flex;flex:1;flex-direction:column;align-items:stretch;gap:8px;width:100%;min-width:0;padding:10px 8px 9px;border:1px solid var(--line);border-top:4px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .week-day:hover{border-color:var(--line-strong)}
 .week-day.k-under{border-top-color:var(--gym)}
 .week-day.k-on{border-top-color:var(--ok)}
@@ -1349,11 +1349,10 @@ body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 .week-empty{color:var(--muted);font-size:12px}
 
 /* Day detail tooltip (hover/focus on desktop, tap on any device) */
-.week-tip{display:none;position:absolute;z-index:12;top:calc(100% + 6px);left:50%;transform:translateX(-50%);width:310px;max-width:calc(100vw - 32px);max-height:420px;overflow-y:auto;padding:12px 14px;text-align:left;font-size:13px;line-height:1.45;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+.week-tip{display:none;position:absolute;z-index:12;top:100%;left:50%;transform:translateX(-50%);width:310px;max-width:calc(100vw - 32px);max-height:min(420px,70dvh);overflow-y:auto;padding:12px 14px;text-align:left;font-size:13px;line-height:1.45;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
 .week-col:nth-child(-n+2) .week-tip{left:0;transform:none}
 .week-col:nth-child(n+6) .week-tip{left:auto;right:0;transform:none}
-.week-col.tip-open .week-tip,.week-col:focus-within .week-tip{display:block}
-@media (hover:hover){.week-col:not(.future):hover .week-tip{display:block}}
+.week-col.tip-open .week-tip{display:block}
 .week-tip-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid var(--line)}
 .week-tip-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:8px}
 .week-tip-macro{display:flex;flex-direction:column;padding:6px 8px;border-radius:8px;background:var(--surface-2);min-width:0}
@@ -1376,13 +1375,15 @@ body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 .week-tip-empty{margin:0;font-size:12.5px;color:var(--muted)}
 .week-tip-burn{margin:6px 0 0;font-size:12.5px;color:var(--gym-text)}
 
-/* Tablet: horizontal scroll-snap; inline tooltip when tapped so overflow never clips it */
+@media (max-width:1020px){
+  .week-col .week-tip,.week-col:nth-child(-n+2) .week-tip,.week-col:nth-child(n+6) .week-tip{position:static;left:auto;right:auto;transform:none;width:auto;max-width:none;max-height:none;box-shadow:none}
+  .week-col.tip-open>.week-day{flex:none}
+}
+
+/* Tablet columns scroll horizontally; details expand within the selected column. */
 @media (max-width:1020px) and (min-width:601px){
-  .week-board{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(176px,1fr);overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;padding-bottom:6px}
-  .week-col{scroll-snap-align:start}
-  .week-col .week-tip,.week-col:nth-child(-n+2) .week-tip,.week-col:nth-child(n+6) .week-tip{position:static;left:auto;right:auto;transform:none;width:auto;max-width:none;max-height:none;margin-top:6px;box-shadow:none}
-  .week-col:not(.tip-open):focus-within .week-tip{display:none}
-  @media (hover:hover){.week-col:not(.tip-open):hover .week-tip{display:none}}
+  .week-board{grid-template-columns:none;grid-template-rows:auto auto;grid-auto-flow:column;grid-auto-columns:minmax(176px,1fr);overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;padding-bottom:6px}
+  .week-col{display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:0;scroll-snap-align:start}
 }
 
 /* Phone: stacked list, 4 rings in one row */
@@ -1391,9 +1392,7 @@ body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;ba
   .week-board{grid-template-columns:1fr;gap:10px}
   .week-rings{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
   .week-meal-foods{-webkit-line-clamp:3}
-  .week-workout-name{white-space:normal}
-  .week-col .week-tip,.week-col:nth-child(-n+2) .week-tip,.week-col:nth-child(n+6) .week-tip{position:static;left:auto;right:auto;transform:none;width:auto;max-width:none;max-height:none;margin-top:6px;box-shadow:none}
-  .week-col:not(.tip-open):focus-within .week-tip{display:none}
+  .week-workout-name{white-space:normal;overflow-wrap:anywhere}
 }
 @media (prefers-reduced-motion:no-preference){
   .week-day,.week-tip-btn{transition:border-color .15s,background-color .15s,box-shadow .15s}
