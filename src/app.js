@@ -39,7 +39,7 @@ const $=s=>document.querySelector(s);
 const nav=[['dashboard','dashboard','Hôm nay'],['eat','food','Ăn uống'],['gym','gym','Tập luyện'],['history','history','Nhật ký'],['archive','history','Tư liệu'],['settings','settings','Thêm']];
 const STORE='gymbro.v1.preferences';
 let preferences={};try{preferences=JSON.parse(localStorage.getItem(STORE)||'{}');}catch{}
-const state={mode:startupMode(preferences),data:emptyData(),repo:null,connected:false,dashboardDate:null,date:today(),historyFrom:shiftDate(today(),-6),historyTo:today(),historyType:'all',historyOpen:new Set(),historyTouched:new Set(),search:'',exercise:'',busy:false,connectionError:'',initialized:false,authRestoring:true,localPending:0,accountProfile:{}};
+const state={mode:startupMode(preferences),data:emptyData(),repo:null,connected:false,dashboardDate:null,date:today(),calWeek:null,historyFrom:shiftDate(today(),-6),historyTo:today(),historyType:'all',historyOpen:new Set(),historyTouched:new Set(),search:'',exercise:'',busy:false,connectionError:'',initialized:false,authRestoring:true,localPending:0,accountProfile:{}};
 // Phones get a chart that fits the card; re-render when crossing the breakpoint (rotation, resize).
 const phoneChart=matchMedia('(max-width:620px)');phoneChart.addEventListener?.('change',()=>render());
 function dropCache(){state.cached=null;clearSnapshot(localStorage);}
@@ -189,17 +189,21 @@ function historyResultsBody(){
     return '<section class="card cal-card" aria-busy="true"><p class="card-sub">Đang tải lịch…</p></section>';
   }
   const now=today(),month=cal.validMonth(state.calMonth)&&state.calMonth<=cal.monthOf(now)?state.calMonth:cal.monthOf(now),t=currentNutritionTargets(state.data.WebProfile),targets={kcalTarget:num(t.kcal_target),proteinTarget:num(t.protein_target)};
+  const thisWeek=cal.weekKey(now),week=cal.validWeek(state.calWeek)&&state.calWeek<=thisWeek?state.calWeek:thisWeek;
+  const weekDays=cal.calendarWeek(state.data,week,{current:now,profile:t}),wStats=cal.weekStats(weekDays),prevWeek=cal.shiftWeek(week,-1);
+  const prevWeekStats=prevWeek?cal.weekStats(cal.calendarWeek(state.data,prevWeek,{current:now,profile:t})):null;
+  const wInsights=cal.weekInsights(wStats,prevWeekStats,{...targets,prevLabel:prevWeek?`tuần ${Number(prevWeek.slice(6))}`:'tuần trước'});
   const days=cal.calendarMonth(state.data,month,{current:now,...targets}),stats=cal.monthStats(days),prevMonth=cal.shiftMonth(month,-1),prev=cal.monthStats(cal.calendarMonth(state.data,prevMonth,{current:now,...targets}));
   const insights=cal.monthInsights(stats,prev,{...targets,prevLabel:cal.monthLabel(prevMonth).replace(',','').toLowerCase()});
   const open=days.filter(d=>!d.future),has=d=>d.intake!==null||d.session||d.rest||d.protein!==null;
   const selected=open.some(d=>d.date===state.calDay)?state.calDay:open.find(d=>d.today)?.date||[...open].reverse().find(has)?.date||open.at(-1)?.date||null;
   const day=days.find(d=>d.date===selected);
   lastCalendar={cal,days,targets};
-  return `<section class="card cal-card">${cal.renderCalendar({month,days,stats,insights,selected,current:now,...targets})}</section>`+renderCalDayPanel(cal,day,selected,targets);
+  return `<section class="card week-card">${cal.renderWeek({key:week,days:weekDays,stats:wStats,insights:wInsights,current:now,selected})}</section><section class="card cal-card">${cal.renderCalendar({month,days,stats,insights,selected,current:now,...targets})}</section>`+renderCalDayPanel(cal,day,selected,targets);
 }
 function historyPage(){
   const tools=`<div class="page-tools">${button('Xuất JSON','export','','download')}</div>`,search=`<label class="cal-search">Tìm trong nhật ký<input id="history-search" type="search" value="${esc(state.search)}" placeholder="Tên món, bài tập, ghi chú…"></label>`;
-  return heading('','Nhật ký','Theo tháng: kcal, protein và tập luyện từng ngày. Chạm vào một ngày để xem và sửa.',tools)+search+`<div id="history-results">${historyResultsBody()}</div>`;
+  return heading('','Nhật ký','Theo tuần và theo tháng: kcal, macro và tập luyện từng ngày. Chạm vào một ngày để xem và sửa.',tools)+search+`<div id="history-results">${historyResultsBody()}</div>`;
 }
 const WEEKDAYS=['CN','Thứ 2','Thứ 3','Thứ 4','Thứ 5','Thứ 6','Thứ 7'];
 function historyDay(date,items,first,target=num(currentNutritionTargets(state.data.WebProfile).kcal_target)){const meals=items.filter(x=>x.table==='WebMeals').map(x=>x.r).filter(r=>String(r.skipped).toLowerCase()!=='true'),known=meals.filter(r=>num(r.kcal)!==null),kcal=known.reduce((n,r)=>n+Number(r.kcal),0),workouts=items.filter(x=>x.table==='WebWorkouts').map(x=>x.r),sets=workoutSummary(workouts).sets,rest=workouts.length&&workouts.every(r=>r.kind==='rest');const open=state.historyOpen.has(date)||(first&&!state.historyTouched.has(date));const pct=target>0?Math.min(100,kcal/target*100):0;return `<details class="history-day" data-date="${date}" ${open?'open':''}><summary><span class="history-daynum">${Number(date.slice(8))}<small>${WEEKDAYS[new Date(date+'T12:00:00Z').getUTCDay()]}, ${date.slice(5,7)}/${date.slice(0,4)}</small></span><span><span class="history-meta"><strong>${known.length?fmt(kcal)+' kcal':meals.length?'Chưa có kcal':'Không ghi ăn'}${known.length<meals.length&&known.length?'*':''}</strong><span class="${sets?'gym':'none'}">${sets?'Tập '+sets+' set':rest?'Ngày nghỉ':'Không tập'}</span></span>${target>0?`<span class="history-bar${kcal>target?' over':''}" aria-label="${fmt(kcal)} trên mục tiêu ${fmt(target)} kcal"><span style="width:${pct.toFixed(1)}%"></span></span>`:''}</span><span class="history-chevron">${icon('chevron')}</span></summary><div class="history-day-body">${items.map(({table,r})=>logRow(table,r)).join('')}</div></details>`;}
@@ -326,7 +330,7 @@ async function ensureRange(from){const repo=state.repo;if(!repo?.ensureRange)ret
 function ensureDashboardRange(){const t=state.dashboardDate||today();return ensureRange(shiftDate(t,1-DASHBOARD_DAYS));}
 async function exportData(){if(state.repo?.loadAll){const repo=state.repo,all=await repo.loadAll();if(state.repo===repo)state.data=all;}const data=Object.fromEntries(Object.keys(SCHEMAS).map(t=>[t,state.data[t].map(r=>cleanRecord(t,r))]));data.Archive=(state.data.Archive||[]).map(r=>cleanRecord('Archive',r));const blob=new Blob([JSON.stringify({app:'GymBro Web',version:2,mode:state.mode,exported_at:new Date().toISOString(),timezone:'Asia/Ho_Chi_Minh',data},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='gymbro-'+state.mode+'-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
-async function action(el){const a=el.dataset.action;if(el.closest('.account-menu'))state.accountOpen=false;if(state.busy&&a!=='cancel-confirm')return;if(['local','demo'].includes(a))throw Error('Cần đăng nhập Firebase để sử dụng.');if(!['retry-connect','firebase-login','firebase-login-anyway','copy-link','disconnect','close-editor','cancel-confirm','chart-day','cal-prev','cal-next','cal-today','cal-day','cal-log','account-view','account-settings','account-admin','account-refresh'].includes(a)){if(!writable({profile:['new-profile','estimate-energy'].includes(a)||el.closest('#entry-form')&&editorContext?.table==='WebProfile'}))return;}
+async function action(el){const a=el.dataset.action;if(el.closest('.account-menu'))state.accountOpen=false;if(state.busy&&a!=='cancel-confirm')return;if(['local','demo'].includes(a))throw Error('Cần đăng nhập Firebase để sử dụng.');if(!['retry-connect','firebase-login','firebase-login-anyway','copy-link','disconnect','close-editor','cancel-confirm','chart-day','week-prev','week-next','week-today','cal-prev','cal-next','cal-today','cal-day','cal-log','account-view','account-settings','account-admin','account-refresh'].includes(a)){if(!writable({profile:['new-profile','estimate-energy'].includes(a)||el.closest('#entry-form')&&editorContext?.table==='WebProfile'}))return;}
   if(a==='retry-connect'){toast('Đang kết nối lại…');return resumeFirebase();}
   if(a==='view-workout-day'){state.date=el.dataset.date||today();location.hash='gym';return;}
   if(a==='dashboard-shift'){try{state.dashboardDate=chooseDashboardDate(shiftDate(state.dashboardDate||today(),Number(el.dataset.days)));}catch(e){return toast(e.message,true);}render({resetChart:true});return ensureDashboardRange();}
@@ -338,18 +342,25 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
   if(a==='account-view'||a==='account-settings'){closeAccount();if(route()==='settings')return render();location.hash='settings';return;}
   if(a==='account-admin'){closeAccount();location.hash='admin';return;}
   if(a==='account-refresh'){closeAccount();return refreshData();}
+  if(a==='week-prev'||a==='week-next'||a==='week-today'){const cal=await calendarLoader.load(),cur=cal.weekKey(today()),base=cal.validWeek(state.calWeek)?state.calWeek:cur,next=a==='week-today'?cur:cal.shiftWeek(base,a==='week-prev'?-1:1);state.calWeek=!next||next>cur?cur:next;render();const prevWeek=cal.shiftWeek(state.calWeek,-1);return ensureRange(cal.weekMonday(prevWeek||state.calWeek));}
   if(a==='cal-prev'||a==='cal-next'||a==='cal-today'){const cal=await calendarLoader.load(),cur=cal.monthOf(today()),base=cal.validMonth(state.calMonth)?state.calMonth:cur,next=a==='cal-today'?cur:cal.shiftMonth(base,a==='cal-prev'?-1:1);state.calMonth=next>cur?cur:next;state.calDay=null;render();return ensureRange(cal.shiftMonth(state.calMonth,-1)+'-01');}
   if(a==='cal-day'){
     state.calDay=el.dataset.date;
     const day=lastCalendar?.days.find(d=>d.date===state.calDay),panel=$('#cal-day-panel');
     if(day&&panel){
-      const prev=$('.cal-day.selected');
-      if(prev&&prev!==el){prev.classList.remove('selected');prev.setAttribute('aria-pressed','false');}
-      el.classList.add('selected');el.setAttribute('aria-pressed','true');
+      document.querySelectorAll('#history-results [data-action="cal-day"]').forEach(btn=>{
+        const on=btn.dataset.date===state.calDay;
+        btn.classList.toggle('selected',on);
+        btn.setAttribute('aria-pressed',String(on));
+      });
       panel.outerHTML=renderCalDayPanel(lastCalendar.cal,day,state.calDay,lastCalendar.targets);
       $('#cal-day-panel')?.scrollIntoView({behavior:'smooth',block:'nearest'});return;
     }
-    render();$('#cal-day-panel')?.scrollIntoView({behavior:'smooth',block:'nearest'});return;
+    const month=state.calDay?.slice(0,7);
+    if(month&&lastCalendar?.cal.validMonth(month)&&month<=lastCalendar.cal.monthOf(today()))state.calMonth=month;
+    render();$('#cal-day-panel')?.scrollIntoView({behavior:'smooth',block:'nearest'});
+    if(month&&lastCalendar?.cal.validMonth(month))return ensureRange(lastCalendar.cal.shiftMonth(month,-1)+'-01');
+    return;
   }
   if(a==='cal-log'){state.date=el.dataset.date||today();location.hash=el.dataset.target==='gym'?'gym':'eat';return;}
   if(a==='chart-day'){
@@ -422,7 +433,8 @@ document.addEventListener('click',e=>{
 document.addEventListener('toggle',e=>{const d=e.target;if(d.classList?.contains('history-day')){state.historyTouched.add(d.dataset.date);if(d.open)state.historyOpen.add(d.dataset.date);else state.historyOpen.delete(d.dataset.date);}if(d.classList?.contains('row-menu')&&d.open)document.querySelectorAll('.row-menu[open]').forEach(m=>{if(m!==d)m.open=false;});},true);
 document.addEventListener('click',e=>{document.querySelectorAll('.row-menu[open]').forEach(m=>{if(!m.contains(e.target)||e.target.closest('.row-menu-list button'))m.open=false;});},true);
 document.addEventListener('click',e=>{const trigger=e.target.closest('.dial-trigger'),inside=e.target.closest('.macro-dial');document.querySelectorAll('.macro-dial.open').forEach(d=>{if(d!==inside){d.classList.remove('open');d.querySelector('.dial-trigger')?.setAttribute('aria-expanded','false');}});if(trigger){const dial=trigger.closest('.macro-dial'),open=dial.classList.toggle('open');trigger.setAttribute('aria-expanded',String(open));}});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){const dial=document.querySelector('.macro-dial.open');if(dial){dial.classList.remove('open');const t=dial.querySelector('.dial-trigger');t?.setAttribute('aria-expanded','false');t?.focus();}}});
+document.addEventListener('click',e=>{const btn=e.target.closest('.week-tip-btn'),col=e.target.closest('.week-col');document.querySelectorAll('.week-col.tip-open').forEach(c=>{if(c!==col){c.classList.remove('tip-open');c.querySelector('.week-tip-btn')?.setAttribute('aria-expanded','false');}});if(btn&&col){const open=col.classList.toggle('tip-open');btn.setAttribute('aria-expanded',String(open));}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){const dial=document.querySelector('.macro-dial.open');if(dial){dial.classList.remove('open');const t=dial.querySelector('.dial-trigger');t?.setAttribute('aria-expanded','false');t?.focus();}const col=document.querySelector('.week-col.tip-open');if(col){col.classList.remove('tip-open');const b=col.querySelector('.week-tip-btn');b?.setAttribute('aria-expanded','false');b?.focus();}}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const m=document.querySelector('.row-menu[open]');if(m){m.open=false;m.querySelector('summary')?.focus();}}});
 document.addEventListener('submit',e=>{if(e.target.id==='entry-form')submitEntry(e);});
 document.addEventListener('change',e=>{const t=e.target;if(t.id==='dashboard-date'){try{state.dashboardDate=chooseDashboardDate(t.value);render();ensureDashboardRange();}catch(e){toast(e.message,true);}return;}if(t.id==='migration-file'){selectImport(t.files[0]);return;}if(t.closest('#entry-form')){updateForm();saveDraft();return;}if(t.id==='log-date'){if(t.value)state.date=t.value;return render();}if(t.id==='progress-exercise'){state.exercise=t.value;return render();}if(t.id==='cal-month'){calendarLoader.load().then(cal=>{if(cal.validMonth(t.value)&&t.value<=cal.monthOf(today())){state.calMonth=t.value;state.calDay=null;render();ensureRange(cal.shiftMonth(t.value,-1)+'-01');}}).catch(err=>toast(err.message,true));return;}});
