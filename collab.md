@@ -1,15 +1,15 @@
 # Collab config — GymBro Web
 
 ## Stack
-- Vanilla JS ES modules (no npm deps, no build step), static PWA on GitHub Pages (`index.html`, `sw.js`)
-- Auth: Firebase Authentication (Google). Data: Cloudflare Worker + D1 (`worker/`, switch in `src/config/backend-config.js`, see `docs/cloudflare.md`)
+- Vanilla JS ES modules (no npm deps, no build step), static PWA (`index.html`, `sw.js`) on GitHub Pages
+  + a Cloudflare Workers Static Assets copy (`web/wrangler.jsonc`)
+- Auth: Firebase Authentication (Google) only; Firestore is locked (`firestore.rules` deny-all).
+  Data: Cloudflare Worker + D1 (`worker/`, `src/config/backend-config.js`, see `docs/cloudflare.md`)
 - UI text and commit messages are in Vietnamese
 
 ## Commands
-- Install: none (no dependencies)
-- Test: `npm test` (node --test tests/*.test.mjs)
-- Syntax check: `npm run check` (globs src/**, sw.js, scripts/, worker/src/)
-- Run/dev: `npm run dev` → http://127.0.0.1:4173
+- Install: none · Dev: `npm run dev` → http://127.0.0.1:4173
+- Test: `npm test` (node --test tests/*.test.mjs) · Syntax: `npm run check`
 
 ## Roles (overrides global routing)
 - lead: whoever the user is chatting with
@@ -17,55 +17,54 @@
 - agy: UI (src/ui/, src/app.js render code, assets/style.css, index.html), Vietnamese copy, docs/README, codebase research
 
 ## Permissions
-- codex: may edit (worktree, -w)
-- agy: may edit (worktree, -w; file edits only, lead runs check + test)
+- codex: may edit (worktree, -w) · agy: may edit (worktree, -w; file edits only, lead runs check + test)
 - Never touch: `.migration/`, personal history/JSON exports, secrets/tokens/service-account keys
 - Do not edit existing `worker/migrations/*.sql`; add a new numbered file instead
-- Pushing to main deploys the Worker (.github/workflows/deploy-worker.yml): only the lead pushes
-- `scripts/photo-cleanup.mjs` runs hourly in CI and deletes photos: changes need codex review + a dry-run test
+- Pushing to main deploys (deploy-web.yml: web on main/next; deploy-worker.yml: worker/ + src/core/): only the lead pushes
+- `scripts/photo-cleanup.mjs` deletes old Firestore photos (manual workflow, dry-run default): changes need codex review + a dry-run test
 
 ## Project rules
 - Done = `npm run check` and `npm test` both pass
 - New behaviour needs a test in `tests/*.test.mjs` (parser changes → quick.test.mjs)
 - User-facing change: bump `version` in package.json (semver) and mention it in the commit (e.g. "v2.18.0")
 - Keep the app dependency-free; Firebase SDK stays loaded from the official CDN
-- Only allowlisted fields are written/exported/imported; keep schema changes in sync across
-  `SCHEMAS` (src/core/core.js), `cleanRecord` (src/core/migration.js), `cleanFood` (src/core/quick.js)
-  and `cleanForKind` (worker/src/store.js)
+- Only allowlisted fields are written/exported/imported; keep schema changes in sync across `SCHEMAS`
+  (src/core/core.js), `cleanRecord` (src/core/migration.js), `cleanFood` (src/core/quick.js), `cleanForKind` (worker/src/store.js)
 - Unknown kcal/macro = empty, not 0
-- Lead commits on a branch and opens a PR (history uses squash-merged PRs)
+- Lead may commit and push straight to `main` (user-approved 2026-11-30; push = deploy), after check + test pass;
+  branch + PR stays optional for big/risky changes
 - Layout: see README "Cấu trúc thư mục"; `src/core/` must not import from data/ or ui/ (Worker bundles it)
 
 ## Collaboration
 - Lead plans, routes, checks results; steps in only when really needed (both teammates blocked,
   fix-up rounds used up, or tiny task) and says why.
-- Blocked teammate: give the cause + a workaround and try it; `NEEDS USER:` for steps only the
-  user can do (Firebase/Cloudflare console, secrets, deploys); `SUGGEST codex|agy:` when the other
-  teammate has a better tool.
-- agy edits UI → codex (or lead) runs `npm run check && npm test` before merge.
+- Blocked teammate: give the cause + a workaround and try it; `NEEDS USER:` for steps only the user can do
+  (Firebase/Cloudflare console, secrets, deploys); `SUGGEST codex|agy:` when the other teammate has a better tool.
+- **Testing scope** — Teammates test only the parts related to their changed files in the same turn. Skip unrelated
+  tests and full-suite runs. Before merging, the lead only smoke-tests syntax and touched tests.
+- **Watching progress** — `<project root>/live.md` is the live newest-first log. Git excludes it, only `collab-clean` clears it.
+- agy edits UI → codex (or lead) runs `npm run check` + the touched tests before merge.
 - A change touching both UI and logic: codex does src/core|data|worker first, then agy wires UI.
 
 ## Handoffs
-- Location: next to the work, or repo root (`HANDOFF - <topic>.md`); follow COLLAB-GLOBAL.md
-  Handoff protocol (6 sections, marker on line 1, ≤ 80 lines).
-- Checkpoint before: push to main (deploys Worker), new D1 migration / `firestore.rules` deploy,
-  data migration or import into prod, backend switch in `backend-config.js`,
-  `scripts/photo-cleanup.mjs` changes (deletes photos), repo visibility/hosting change.
+- Location: next to the work, or repo root (`HANDOFF - <topic>.md`); follow COLLAB-GLOBAL.md Handoff protocol.
+- Checkpoint before: push to main/next (deploys), new D1 migration / `firestore.rules` deploy, prod data import,
+  backend switch in `backend-config.js`, `scripts/photo-cleanup.mjs` changes, repo visibility/hosting change.
 - Promoted rules (DON'T seen twice) go to Project rules with a 1-line why.
 
 ## Models
 
 <!-- collab-models:start -->
 
-_Generated by /collab-update-models on 2026-11-26 — do not edit by hand._
+_Generated by /collab-update-models on 2026-11-30 — do not edit by hand._
 
-| Role | agy (-r) → model / effort | codex (-r) → model / effort |
+| Role | agy (-r) → model / effort → quota fallback | codex (-r) → model / effort |
 | --- | --- | --- |
-| fast | gemini-4-hydrogen-medium / medium | gpt-6-luna / low |
-| lean | gemini-4-argon-medium / medium | gpt-6.2-sol / medium |
-| balanced | gemini-4-neon-high / high | gpt-6.2-sol / medium |
-| top | gemini-4-neon-xhigh / xhigh | gpt-6.2-astra / high |
-| deep | gemini-4-carbon-high / high | gpt-6.2-astra / xhigh |
+| fast | claude-sonnet-5-5-low / low → gemini-4-neon-medium | gpt-6.2-sol / low |
+| lean | claude-sonnet-5-5-medium / medium → gemini-4-neon-medium | gpt-6.2-sol / medium |
+| balanced | claude-sonnet-5-5-medium / medium → gemini-4-neon-medium | gpt-6.2-sol / medium |
+| top | claude-opus-5-5-high / high → gemini-4-neon-high | gpt-6.2-sol / high |
+| deep | claude-opus-5-5-high / high → gemini-4-carbon-high | gpt-6.2-sol / high |
 | orchestrate | gemini-pro-orchestrator / orchestrator | — |
 
 <!-- collab-models:end -->
