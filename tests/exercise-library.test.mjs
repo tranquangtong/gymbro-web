@@ -32,22 +32,41 @@ test('Exercise shortcuts deduplicate repeated sets, prioritize recent history an
   {exercise:'Ngày nghỉ',kind:'rest',date:'2026-11-01'}
  ];
  const choices=exerciseChoices(rows,'2026-11-01');
- assert.deepEqual(choices.slice(0,3).map(x=>[x.name,x.kind]),[['Custom walk','cardio'],['LAT PULLDOWN','strength'],['Kneeling easy chin up','assisted']]);
- assert.equal(choices.filter(x=>x.key.startsWith('lat pulldown|')).length,1);
+ assert.deepEqual(choices.slice(0,3).map(x=>[x.name,x.kind]),[['Custom walk','cardio'],['Lat pulldown','strength'],['Kneeling easy chin-up','assisted']]);
+ assert.equal(choices.filter(x=>x.key==='latpulldown').length,1);
  assert.equal(choices.filter(x=>x.name.toLowerCase().includes('kneeling')).length,1);
  assert.ok(!choices.some(x=>/Future|Deleted|Ngày nghỉ/.test(x.name)));
  assert.ok(choices.some(x=>x.name==='Đi bộ'&&x.kind==='cardio'));
+ assert.strictEqual(exerciseChoices(rows,'2026-11-01'),choices);
 });
 
-test('Same-name variants retain their exercise kind, while initial selection never reuses a previous load or duration',()=>{
- const choices=exerciseChoices([{exercise:'Chin up',kind:'assisted',date:'2026-10-31'},{exercise:'Chin up',kind:'bodyweight',date:'2026-10-30'}]);
- assert.equal(choices.filter(x=>x.name==='Chin up').length,2);
- for(const choice of choices.slice(0,2)){
-  const form=exerciseForm(choice);
-  assert.equal(form.kind,choice.kind);assert.equal(form.exercise,'Chin up');
-  assert.equal(form.kg,'');assert.equal(form.duration,'');
- }
+test('History and built-ins share one row whose name uses the built-in spelling',()=>{
+ const rows=Object.freeze([Object.freeze({exercise:'reverse grip lat pull down',kind:'strength',date:'2026-10-31'})]);
+ const choices=exerciseChoices(rows);
+ assert.deepEqual(choices.filter(x=>/reversegriplat/.test(x.key)),[
+  {key:'reversegriplatpulldown',name:'Reverse grip lat pulldown',kind:'strength',recent:true}
+ ]);
+ assert.ok(choices.some(x=>x.name==='Lat pulldown'));
+});
+
+test('Merged variants use the latest logged kind and the latest spelling for custom exercises',()=>{
+ const date='2026-10-31';
+ const choices=exerciseChoices([
+  {exercise:'Chin up',kind:'assisted',date,updated_at:date+'T08:00:00Z'},
+  {exercise:'Chin-up',kind:'bodyweight',date,updated_at:date+'T09:00:00Z'},
+  {exercise:'Pec-deck flyes',kind:'bodyweight',date}
+ ]);
+ assert.deepEqual(choices.filter(x=>x.key==='chinup'),[{key:'chinup',name:'Chin-up',kind:'bodyweight',recent:true}]);
+ assert.deepEqual(choices.filter(x=>x.key==='machinechestfly'),[{key:'machinechestfly',name:'Machine chest fly',kind:'bodyweight',recent:true}]);
+ assert.deepEqual(exerciseForm(choices[0]),{exercise:'Chin-up',kind:'bodyweight',kg:'',duration:'',count:3,reps:12});
  assert.equal(exerciseChoices().find(x=>x.name==='Kneeling easy chin-up').kind,'assisted');
+});
+
+test('Distinct movements remain selectable even when variants are in history',()=>{
+ const choices=exerciseChoices(['pull-down','reverse grip lat pull down','biceps-curl','cable biceps curl','chest press','incline bench press','squeeze press','incline squeeze press','pec deck','reverse pec-deck flys'].map(exercise=>({exercise,kind:'strength',date:'2026-10-31'})));
+ assert.deepEqual(choices.filter(x=>x.recent).map(x=>x.name),[
+  'Lat pulldown','Reverse grip lat pulldown','Biceps curl','Cable biceps curl','Chest press','Incline bench press','Hex press','Incline hex press','Machine chest fly','Reverse pec deck fly'
+ ]);
 });
 
 test('Bắn cung is offered as a timed (cardio) exercise for quick entry',()=>{

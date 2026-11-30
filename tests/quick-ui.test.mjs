@@ -45,6 +45,25 @@ test('Quick compose flushes the latest input and selected unit on close and when
  assert.equal(JSON.parse(c.storage.get(key)).food,'Món vừa sửa');
 });
 
+test('Quick exercise suggestions resolve spelling variants to one choice with the latest kind',async t=>{
+ const c=composer(t);
+ c.state.data.WebWorkouts=[
+  {exercise:'reverse grip lat pull down',kind:'strength',date:'2026-10-30'},
+  {exercise:'Reverse grip lat pulldown',kind:'assisted',date:'2026-10-31'}
+ ];
+ await c.ui.open('workouts');
+ const input={id:'compact-exercise',value:'reverse grip lat pull-down'},suggestions={hidden:true,innerHTML:''};
+ c.values.set('#compact-exercise',input);
+ c.values.set('#exercise-suggestions',suggestions);
+ c.dialogEvents.input({target:input});
+ assert.equal(suggestions.hidden,false);
+ assert.equal(suggestions.innerHTML.match(/data-exercise=/g)?.length,1);
+ assert.match(suggestions.innerHTML,/Reverse grip lat pulldown.*Có trợ lực/);
+ c.dialogEvents.change({target:input});
+ assert.match(c.dialog.innerHTML,/id="compact-exercise"[^>]*value="Reverse grip lat pulldown"/);
+ assert.match(c.dialog.innerHTML,/value="assisted" selected/);
+});
+
 test('Unfinished text and explicit text shortcuts remain usable after changing the default',async t=>{
  const c=composer(t,{'gymbro.quick.firebase:test.workouts':JSON.stringify({method:'text',text:'Lat pulldown 40kg 3x12'})});
  await c.ui.open('workouts');
@@ -77,7 +96,8 @@ test('Exercise chip fills the compact form with the correct kind and date withou
  await c.ui.open('workouts');
  assert.match(c.dialog.innerHTML,/Bài tập quen/);
  c.values.set('#compact-kg',{value:'80'});
- c.click('insert-exercise',{exercise:'assisted chin up|assisted'});
+ const [,key]=c.dialog.innerHTML.match(/data-exercise="([^"]+)" title="Assisted chin up ·/);
+ c.click('insert-exercise',{exercise:key});
  assert.match(c.dialog.innerHTML,/id="compact-exercise"[^>]*value="Assisted chin up"/);
  assert.match(c.dialog.innerHTML,/value="assisted" selected/);
  assert.match(c.dialog.innerHTML,/id="compact-kg"[^>]*value=""/);
@@ -132,7 +152,8 @@ test('Meal and exercise name suggestions stay inline with no native datalist pop
  c.values.set('#exercise-suggestions',exercises);c.values.set('#compact-exercise',{value:'pull'});
  c.dialogEvents.input({target:{id:'compact-exercise'}});
  assert.equal(exercises.hidden,false);assert.match(exercises.innerHTML,/Assisted pull up/);
- c.click('insert-exercise',{exercise:'assisted pull up|assisted'});
+ const [,key]=exercises.innerHTML.match(/data-exercise="([^"]+)"><span>Assisted pull up/);
+ c.click('insert-exercise',{exercise:key});
  assert.match(c.dialog.innerHTML,/value="assisted" selected/);
  for(const id of ['count','reps','kg'])assert.match(c.dialog.innerHTML,new RegExp('id="compact-'+id+'"'));
 });

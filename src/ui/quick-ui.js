@@ -5,7 +5,7 @@ import {quotaMessage} from '../data/errors.js';
 import {forgetExpiredPhotos} from '../core/photo-retention.js';
 import {purgeLocalPhotoCache} from '../data/local-extras.js';
 import {estimateWorkoutBatch,workoutWeight} from '../core/workout-kcal.js';
-import {today,dateLabel,uid,active,latestProfile,num,norm,MEALS,KINDS,setsOf} from '../core/core.js';
+import {today,dateLabel,uid,active,latestProfile,num,norm,MEALS,KINDS,setsOf,exerciseKey} from '../core/core.js';
 import {DEFAULT_FOODS,parseMeals,parseWorkouts,compactWorkout,ensureWorkoutDay,MEAL_UNITS,findFood,validateFood,makeRequest,requestPrompt,parseEstimate,needsMealEstimate} from '../core/quick.js';
 import {compressPhoto,copyText,photoFile,downloadFile,labeledPhotoBlob,labeledPhotoFile,canCopyImages,canShareFiles,collageBlob} from '../core/media.js';
 
@@ -176,8 +176,9 @@ export function createQuickUI(env){
   }
   function renderNameSuggestions(id){
     const meal=id==='compact-food',target=$(meal?'#food-suggestions':'#exercise-suggestions');if(!target)return;
-    const query=norm(meal?ctx.food:ctx.exercise),all=meal?(library.length?library:DEFAULT_FOODS):exerciseChoices(getState().data.WebWorkouts,ctx.date);
-    const matches=query?all.filter(x=>norm(x.name).includes(query)).slice(0,5):[];
+    const query=norm(meal?ctx.food:ctx.exercise),key=meal?'':exerciseKey(ctx.exercise);
+    const all=meal?(library.length?library:DEFAULT_FOODS):exerciseChoices(getState().data.WebWorkouts,ctx.date);
+    const matches=query?all.filter(x=>norm(x.name).includes(query)||(key&&x.key.includes(key))).slice(0,5):[];
     target.hidden=!matches.length;
     target.innerHTML=matches.map(x=>meal?btn(esc(x.name),'insert-food','suggestion-button',`data-id="${esc(x.id)}"`):btn(`<span>${esc(x.name)}</span><small>${esc(KINDS[x.kind])}</small>`,'insert-exercise','suggestion-button',`data-exercise="${esc(x.key)}"`)).join('');
   }
@@ -467,8 +468,8 @@ export function createQuickUI(env){
     if(e.target.id==='session-minutes'&&estimate?.q){estimate.sessionMinutes=e.target.value;estimate.q=null;estimate.result=null;drawEstimate();$('#session-minutes')?.focus();}
   });
   dialog.addEventListener('change',e=>{if(e.target.id==='estimate-result-file'){const file=e.target.files?.[0];if(!file)return;if(file.size>200000)return error(Error('File kết quả tối đa 200 KB.'));const target=estimate;file.text().then(text=>{if(estimate!==target||ctx?.view!=='estimate')return;estimate.text=text;estimate.result=null;dialog.querySelector('[data-quick="apply-estimate"]')?.remove();$('#estimate-output').value=text;rememberEstimate();return parseOutput();}).catch(error);return;}if(['meal-photo','meal-camera','existing-photo','existing-camera'].includes(e.target.id)){const files=[...(e.target.files||[])];e.target.value='';addPhotos(files).catch(error);}if(e.target.id==='compact-exercise'&&ctx?.view==='compose'&&ctx.type==='workouts'){
-    rememberCompose();const matches=exerciseChoices(getState().data.WebWorkouts,ctx.date).filter(x=>x.name.toLocaleLowerCase()===ctx.exercise.trim().toLocaleLowerCase());
-    if(matches.length===1){Object.assign(ctx,exerciseForm(matches[0]),{preview:null,incline:'',speed:''});drawCompose();}else if(isWalking(ctx.exercise)){ctx.kind='cardio';ctx.preview=null;drawCompose();}
+    rememberCompose();const key=exerciseKey(ctx.exercise),choice=exerciseChoices(getState().data.WebWorkouts,ctx.date).find(x=>x.key===key);
+    if(choice){Object.assign(ctx,exerciseForm(choice),{preview:null,incline:'',speed:''});drawCompose();}else if(isWalking(ctx.exercise)){ctx.kind='cardio';ctx.preview=null;drawCompose();}
   }if(e.target.id==='compact-kind'){rememberCompose();drawCompose();}});
   function purgeMemoryPhotos(){
     if(busy)return;

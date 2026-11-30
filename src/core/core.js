@@ -15,7 +15,27 @@ export const num = v => v === '' || v == null || typeof v === 'boolean' ? null :
 export const active = rows => rows.filter(r=>r.deleted !== true && String(r.deleted).toLowerCase()!=='true');
 export function setsOf(row) { try { const s=JSON.parse(row.sets_json||'[]'); return Array.isArray(s)?s.filter(x=>x&&typeof x==='object'):[]; } catch { return []; } }
 export const norm = s => String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d').replace(/[^a-z0-9]+/g,' ').trim();
-export const sameExercise = (a,b) => norm(a)===norm(b);
+const EXERCISE_ALIASES=new Map([
+  ['pec deck','Machine chest fly'],
+  ['pec deck fly','Machine chest fly'],
+  ['reverse pec deck','Reverse pec deck fly'],
+  ['reverse fly','Reverse pec deck fly'],
+  ['squeeze press','Hex press'],
+  ['ep nguc giua','Hex press'],
+  ['incline squeeze press','Incline hex press'],
+  ['cable fly','Standing high-to-low chest fly'],
+  ['high to low cable fly','Standing high-to-low chest fly']
+]);
+// Preserve the parser's existing write-time aliases. Use the broader key for display and lookup.
+export const exerciseName=name=>EXERCISE_ALIASES.get(norm(name))??name;
+const compactExerciseKey=name=>norm(name).replace(/(?:flyes|flys|flye|flies)\b/g,'fly').replace(/ /g,'');
+const EXERCISE_KEY_ALIASES=new Map([...EXERCISE_ALIASES,['pull down','Lat pulldown']]
+  .map(([alias,name])=>[compactExerciseKey(alias),compactExerciseKey(name)]));
+export function exerciseKey(name){
+  const key=compactExerciseKey(name);
+  return EXERCISE_KEY_ALIASES.get(key)??key;
+}
+export const sameExercise = (a,b) => exerciseKey(a)===exerciseKey(b);
 export function nutrition(rows) {
   const entries=active(rows).filter(r=>String(r.skipped).toLowerCase()!=='true');
   const sum = field => entries.reduce((s,r)=>s+(num(r[field])??0),0);

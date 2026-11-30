@@ -1,6 +1,6 @@
 import {applyWalkingSettings} from './walking.js';
 import {estimateWorkoutBatch} from './workout-kcal.js';
-import {norm,num,uid,validateRecord,setsOf} from './core.js';
+import {norm,num,uid,validateRecord,setsOf,exerciseName} from './core.js';
 
 // Generic foods are approximations per edible portion, not product-label claims.
 // Nuta: manufacturer confirms 27 g protein / 43 g. Other macros are unverified.
@@ -69,19 +69,6 @@ export function parseMeals(text,{date,meal='lunch',foods=DEFAULT_FOODS,servings=
   }
   return [validateRecord('WebMeals',r)];
 }
-const EXERCISE_ALIASES=new Map([
-  ['pec deck','Machine chest fly'],
-  ['pec deck fly','Machine chest fly'],
-  ['reverse pec deck','Reverse pec deck fly'],
-  ['reverse fly','Reverse pec deck fly'],
-  ['squeeze press','Hex press'],
-  ['ep nguc giua','Hex press'],
-  ['incline squeeze press','Incline hex press'],
-  ['cable fly','Standing high-to-low chest fly'],
-  ['high to low cable fly','Standing high-to-low chest fly']
-]);
-const exerciseName=name=>EXERCISE_ALIASES.get(norm(name))??name;
-
 export function parseWorkouts(text,{date}={}){
   const lines=String(text).split(/[\n;]+/).map(s=>s.trim()).filter(Boolean);
   if(!lines.length||lines.length>30||text.length>10000)throw Error('Nhập từ 1 đến 30 bài, mỗi bài một dòng.');
