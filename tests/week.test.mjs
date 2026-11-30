@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {isoWeek,weekKey,validWeek,weekMonday,shiftWeek,weekDates,weekLabel,calendarWeek,weekStats,weekInsights,renderWeek} from '../src/ui/calendar.js';
+import {isoWeek,weekKey,validWeek,weekMonday,shiftWeek,weekDates,weekLabel,calendarWeek,renderWeek} from '../src/ui/calendar.js';
 
 const meal=(id,date,kcal,protein,extra={})=>({id,date,kcal,protein,meal:'lunch',food:'Cơm',portion:'1 phần',deleted:false,...extra});
 const workout=(id,date,extra={})=>({id,date,exercise:'Squat',kind:'strength',deleted:false,
@@ -71,7 +71,6 @@ test('Week days group meals, preserve missing macros, and summarize training',()
     {id:'lift',exercise:'Squat',kind:'strength',sets:3,bestSet:{weight_kg:70,reps:8},duration_min:null,kcal_burned_est:200},
     {id:'cardio',exercise:'Đi bộ',kind:'cardio',sets:0,bestSet:null,duration_min:20,kcal_burned_est:null}
   ]);
-  assert.equal(m.sets,3);
   assert.equal(m.burned,200);
   assert.deepEqual(t.totals,{kcal:null,protein:null,carbs:0,fat:null});
   assert.deepEqual(t.macros.kcal,{value:null,target:2000,pct:null,incomplete:true});
@@ -89,74 +88,28 @@ test('Week days group meals, preserve missing macros, and summarize training',()
   assert.equal(withoutTargets.macros.carbs.pct,null);
 });
 
-test('Weekly stats and insights compare logged days and count training through today',()=>{
-  const current='2026-11-26';
-  const data={WebMeals:[
-    meal('prev', '2026-11-16',1600,70),
-    meal('near','2026-11-23',2000,120,{carbs:150,fat:60}),
-    meal('far','2026-11-24',2600,90,{carbs:250,fat:30}),
-    meal('skip','2026-11-25',5000,500,{skipped:true}),
-    meal('today','2026-11-26',400,10),meal('future','2026-11-27',8000,800)
-  ],WebWorkouts:[
-    workout('prev','2026-11-16'),workout('first','2026-11-23',{kcal_burned_est:200}),workout('second','2026-11-23',{kcal_burned_est:100}),
-    workout('today','2026-11-26'),workout('future','2026-11-27')
-  ]};
-  const stats=weekStats(calendarWeek(data,'2026-W48',{current,profile}));
-  const prev=weekStats(calendarWeek(data,'2026-W47',{current,profile}));
-  assert.equal(stats.closedDays,3);
-  assert.equal(stats.loggedDays,2);
-  assert.equal(stats.missingDays,1);
-  assert.equal(stats.avgIntake,2300);
-  assert.equal(stats.avgIntakePct,115);
-  assert.equal(stats.proteinDays,2);
-  assert.equal(stats.proteinHits,1);
-  assert.equal(stats.avgCarbsPct,100);
-  assert.equal(stats.avgFatPct,75);
-  assert.equal(stats.sessions,2);
-  assert.equal(stats.sets,9);
-  assert.equal(stats.burnTotal,300);
-  assert.equal(stats.burnKnown,1);
-  assert.deepEqual(stats.bestDay,{date:'2026-11-23',value:2000,pct:100});
-  assert.deepEqual(stats.worstDay,{date:'2026-11-24',value:2600,pct:130});
-
-  const notes=weekInsights(stats,prev,{kcalTarget:2000,proteinTarget:100});
-  assert.equal(notes.length,5);
-  assert.ok(notes.every(note=>Object.keys(note).sort().join(',')==='lead,text,tone'));
-  assert.match(notes[0].text,/115%.*23\/11.*24\/11/);
-  assert.match(notes[1].lead,/Protein đạt 1\/2/);
-  assert.match(notes[1].text,/carbs 100%.*chất béo 75%/);
-  assert.match(notes[2].text,/9 set.*300 kcal/);
-  assert.equal(notes[3].lead,'So với tuần trước');
-  assert.match(notes[3].text,/\+700.*0% → 50%.*1 → 2 buổi tập \(\+6 set\)/);
-  assert.match(notes[4].lead,/1 ngày chưa có số liệu kcal/);
-  assert.ok(!weekInsights(stats,weekStats([])).some(note=>note.lead.startsWith('So với')));
-
-  const withoutTargets=weekStats(calendarWeek(data,'2026-W48',{current}));
-  assert.equal(withoutTargets.highlightMacro,'protein');
-  assert.match(weekInsights(withoutTargets)[1].text,/Protein cao nhất ngày 23\/11.*thấp nhất ngày 24\/11/);
-});
-
-test('Weekly markup escapes food, portions, exercises and insight text',()=>{
+test('Weekly markup escapes food, portions and exercises',()=>{
   const key='2026-W48',current='2026-11-26',date='2026-11-23';
   const data={WebMeals:[meal('m',date,2500,125,{food:'Cơm <b> & "gà"',portion:"<phần> 'lớn'"})],
     WebWorkouts:[workout('w',date,{exercise:'Squat <i> & "tạ"'})]};
   const days=calendarWeek(data,key,{current,profile});
-  const html=renderWeek({key,days,stats:weekStats(days),current,
-    insights:[{tone:'warn" data-unsafe="yes',lead:'<Ghi chú>',text:'<script> & "ghi chú"'}]});
+  const html=renderWeek({key,days,current});
   assert.equal(html.match(/Cơm &lt;b&gt; &amp; &quot;gà&quot;/g)?.length,2);
   assert.equal(html.match(/Squat &lt;i&gt; &amp; &quot;tạ&quot;/g)?.length,2);
   assert.match(html,/&lt;phần&gt; &#39;lớn&#39;/);
-  assert.match(html,/<li class="warn&quot; data-unsafe=&quot;yes"><strong>&lt;Ghi chú&gt;:<\/strong> &lt;script&gt; &amp; &quot;ghi chú&quot;/);
-  assert.doesNotMatch(html,/<(?:script|b|i)>| data-unsafe="yes"/);
+  assert.doesNotMatch(html,/<(?:b|i)>/);
 });
 
-test('Weekly markup keeps seven days, capped ring fill and distinct day states',()=>{
+test('Weekly markup omits the summary and keeps seven days, capped ring fill and distinct day states',()=>{
   const key='2026-W48',current='2026-11-26',selected='2026-11-23';
   const days=calendarWeek({WebMeals:[meal('m',selected,2500,125,{fat:0})],
     WebWorkouts:[workout('r','2026-11-24',{kind:'rest'})]},key,{current,profile});
-  const html=renderWeek({key,days,stats:weekStats(days),current,selected});
+  const html=renderWeek({key,days,current,selected});
   const cells=html.split(/<div class="week-col(?: future| today)?">/).slice(1);
   assert.equal(cells.length,7);
+  assert.doesNotMatch(html,/cal-stats|week-stats|chart-stat|cal-notes|cal-insights|Kcal TB \/ ngày|Ngày đạt protein|Thiếu log|Nhận xét/i);
+  assert.doesNotMatch(html,/<small>Tập luyện<\/small>/);
+  assert.match(html,/data-action="week-prev" aria-label="Tuần trước">‹<\/button><span class="week-label">Tuần 48 · 23\/11 – 29\/11\/2026<\/span>/);
   assert.match(html,/data-action="week-next" aria-label="Tuần sau" disabled/);
   assert.doesNotMatch(html,/data-action="week-today"/);
   assert.match(cells[0],/aria-pressed="true" aria-label="T2, 23\/11\/2026"/);
@@ -176,7 +129,7 @@ test('Weekly markup keeps seven days, capped ring fill and distinct day states',
     assert.match(cell,/class="week-day k-none future"[^>]* disabled/);
     assert.doesNotMatch(cell,/week-tip-btn/);
   }
-  const past=renderWeek({key,days,stats:weekStats(days),current:'2026-11-30'});
+  const past=renderWeek({key,days,current:'2026-11-30'});
   assert.doesNotMatch(past,/data-action="week-next"[^>]*disabled/);
   assert.match(past,/data-action="week-today"/);
 });
