@@ -1402,7 +1402,7 @@ body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 }
 
 /* Floating scroll-to-top button: fixed bottom-right, clears mobile nav and floating log actions. */
-.scroll-top-sentinel{position:absolute;top:0;left:0;width:1px;height:1px;pointer-events:none}
+.scroll-top-sentinel{position:absolute;top:0;left:0;width:1px;height:0;pointer-events:none}
 .scroll-top{position:fixed;right:max(24px,env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom));z-index:25;display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid var(--line-strong);border-radius:50%;background:var(--surface);color:var(--ink);box-shadow:var(--gs-drop);opacity:0;visibility:hidden;pointer-events:none;transform:translateY(12px)}
 .scroll-top svg{width:20px;height:20px}
 .scroll-top.visible{opacity:1;visibility:visible;pointer-events:auto;transform:translateY(0)}
