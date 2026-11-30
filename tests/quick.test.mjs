@@ -30,6 +30,25 @@ test('Workout text supports multiple sets, GAS single sets, assistance, bodyweig
  assert.throws(()=>parseWorkouts('Squat 40kg',{date}));assert.throws(()=>parseWorkouts('Squat 40kg 60x12',{date}));
  assert.throws(()=>ensureWorkoutDay([],[parseWorkouts('nghỉ',{date})[0],rows[0]]));
 });
+test('Fly and hex press names and aliases produce canonical strength entries in both quick-entry formats',()=>{
+ for(const [name,...aliases] of [
+  ['Machine chest fly','pec deck','pec deck fly'],
+  ['Reverse pec deck fly','reverse fly','reverse pec deck'],
+  ['Hex press','squeeze press','ép ngực giữa'],
+  ['Incline hex press','incline squeeze press'],
+  ['Standing high-to-low chest fly','cable fly','high-to-low cable fly']
+ ]){
+  for(const input of [name,...aliases]){
+   const [parsed]=parseWorkouts(input+' 20kg 3x12',{date});
+   const compact=compactWorkout({exercise:input,kind:'strength',kg:20,count:3,reps:12},{date});
+   for(const row of [parsed,compact]){
+    assert.equal(row.exercise,name,input);
+    assert.equal(row.kind,'strength',input);
+   }
+   assert.equal(parsed.sets_json,compact.sets_json,input);
+  }
+ }
+});
 const request=(type='meals')=>{const rows=type==='meals'?['1 chuối','Bún trứng rau'].flatMap(text=>parseMeals(text,{date})):parseWorkouts('Lat pulldown 40kg 3x12',{date});const q=makeRequest(type,date,rows,{scope:'firebase:owner',weight:85,sessionMinutes:40});const output={app:'GymBro',version:1,request_id:q.request_id,date,kind:type,items:rows.map(r=>type==='meals'?{id:r.id,kcal:400,protein_g:20,carbs_g:50,fat_g:12,notes:'ước tính'}:{id:r.id,kcal_burned:180,notes:'ước tính 40 phút, không tính EPOC'})};return {rows,q,output};};
 test('Estimate exchange validates request, date, IDs, numbers and stale entries before applying',()=>{
  const {rows,q,output}=request();assert.match(requestPrompt(q),new RegExp(estimateToken(q)));assert.equal(parseEstimate(JSON.stringify(output),q,rows,q.scope)[1].kcal,400);

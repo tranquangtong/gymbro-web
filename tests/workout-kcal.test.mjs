@@ -1,8 +1,58 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {estimateWorkoutBatch,workoutWeight} from '../src/core/workout-kcal.js';
+import {EXERCISES} from '../src/core/core.js';
+import {estimateWorkoutBatch,strengthPreset,workoutWeight} from '../src/core/workout-kcal.js';
 import {parseWorkouts,makeRequest,requestPrompt,parseEstimate} from '../src/core/quick.js';
 const date='2026-10-29',rows=text=>parseWorkouts(text,{date});
+const isolation={group:'upper_isolation',met:3.5,minutes:2};
+const press={group:'upper_compound',met:4.8,minutes:2.7};
+const newPresets={
+ 'Machine chest fly':isolation,
+ 'Reverse pec deck fly':isolation,
+ 'Hex press':press,
+ 'Incline hex press':press,
+ 'Standing high-to-low chest fly':isolation
+};
+test('Chest and reverse fly exercises use isolation while hex and squeeze presses use the bench-press preset',()=>{
+ for(const [exercise,preset] of Object.entries({
+  ...newPresets,'Machine flye':isolation,'Pec deck':isolation,'Cable squeeze':isolation,'Incline squeeze press':press
+ })){
+  assert.deepEqual(strengthPreset({exercise}),preset,exercise);
+ }
+});
+test('Original exercise names keep their strength preset groups',()=>{
+ const original=EXERCISES.filter(name=>!Object.hasOwn(newPresets,name));
+ assert.deepEqual(Object.fromEntries(original.map(exercise=>[exercise,strengthPreset({exercise}).group])),{
+  'Kneeling easy chin-up':'upper_pull',
+  'Lat pulldown':'upper_pull',
+  'Reverse grip lat pulldown':'upper_pull',
+  'Seated cable row':'upper_pull',
+  'Incline bench press':'upper_compound',
+  'Chest press':'upper_compound',
+  'Dumbbell shoulder press':'upper_press',
+  'Cable shoulder press':'upper_press',
+  'Lateral raise':'strength_general',
+  'Biceps curl':'upper_isolation',
+  'Cable biceps curl':'upper_isolation',
+  'Triceps pushdown':'upper_isolation',
+  'Leg press':'lower_compound',
+  'Leg curl':'lower_isolation',
+  'Leg extension':'lower_isolation',
+  'Squat':'lower_compound',
+  'Steep walking':'strength_general',
+  'Đi bộ':'strength_general',
+  'Đạp xe':'strength_general',
+  'Bắn cung':'strength_general',
+  'Roman chair (lưng dưới)':'calisthenics'
+ });
+});
+test('Machine chest fly estimates kcal from the isolation preset with no logged duration',()=>{
+ const [result]=estimateWorkoutBatch(rows('Machine chest fly 30kg 3x12'),{weight:85});
+ // The 3.5 MET and 2 min/set baselines each scale by the isolation load factor (~1.12935).
+ assert.equal(result.kcal_burned_est,39.8);
+ assert.equal(result.duration_min,'');
+});
+
 test('Legacy single-set logs and grouped sets have the same total, without requiring minutes',()=>{
  const one=rows('Incline chest press machine 50kg 1x13')[0],three=rows('Incline chest press machine 50kg 3x13')[0];
  const a=estimateWorkoutBatch([one],{weight:85})[0],b=estimateWorkoutBatch([three],{weight:85})[0];

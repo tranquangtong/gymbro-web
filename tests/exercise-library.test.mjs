@@ -1,6 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {exerciseChoices,exerciseForm} from '../src/ui/exercise-library.js';
+import {classifyExercise} from '../src/ui/dashboard.js';
+
+test('The new fly and hex press choices default to strength and identify the trained muscles',()=>{
+ const choices=exerciseChoices();
+ for(const [name,area,muscles] of [
+  ['Machine chest fly','upper',['Ngực']],
+  ['Reverse pec deck fly','support',['Vai sau','Lưng trên']],
+  ['Hex press','upper',['Ngực','Tay sau']],
+  ['Incline hex press','upper',['Ngực','Tay sau']],
+  ['Standing high-to-low chest fly','upper',['Ngực']]
+ ]){
+  const choice=choices.find(x=>x.name===name);
+  assert.ok(choice,name);
+  const form=exerciseForm(choice);
+  assert.equal(form.kind,'strength',name);
+  assert.equal(form.exercise,name);
+  assert.deepEqual(classifyExercise(form),{area,muscles},name);
+ }
+});
 
 test('Exercise shortcuts deduplicate repeated sets, prioritize recent history and exclude deleted, future and rest logs',()=>{
  const rows=[

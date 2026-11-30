@@ -220,13 +220,14 @@ export function classifyExercise(row){
  if(row.kind==='cardio')return {area:'cardio',muscles:['Tim mạch']};
  const rules=[
   [/roman chair|back extension|hyper ?extension|lung duoi/,'support',['Lưng dưới','Mông']],
-  [/face pull|reverse fly|rear delt|vai sau/,'support',['Vai sau','Lưng trên']],
+  [/face pull|reverse fly|reverse pec deck|rear delt|vai sau/,'support',['Vai sau','Lưng trên']],
   [/crunch|cable rotation|wood ?chop|russian twist|pallof|plank|sit up|leg raise|gap bung|xoay bung/,'support',['Core']],
   [/lateral raise|nang vai ngang/,'support',['Vai giữa']],
   [/bicep|hammer curl|cuon tay/,'support',['Tay trước']],
   [/tricep|pushdown|skull crusher|duoi tay/,'support',['Tay sau']],
   [/chin up|chinup|pull up|pullup|pulldown|pull down|row|keo xa|keo lung/,'upper',['Lưng','Tay trước']],
-  [/bench press|chest|push up|pushup|pec fly|chest fly|cable fly|dips|dip|hit dat|nguc/,'upper',['Ngực','Tay sau']],
+  [/^(?:machine chest fly|standing high to low chest fly|pec deck(?: fly)?|(?:high to low )?cable fly)$/,'upper',['Ngực']],
+  [/bench press|chest|push up|pushup|pec fly|cable fly|dips|dip|hit dat|nguc|\b(?:hex|squeeze) press\b/,'upper',['Ngực','Tay sau']],
   [/shoulder press|overhead press|military press|day vai/,'upper',['Vai','Tay sau']],
   [/squat|leg press|lunge|split squat|step up|leg extension|dui truoc/,'lower',['Đùi trước','Mông']],
   [/deadlift|leg curl|hamstring|hip thrust|glute|dui sau/,'lower',['Đùi sau','Mông']],
