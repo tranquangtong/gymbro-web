@@ -7,7 +7,7 @@ export function watchForUpdates({interval=5*60*1000}={}){
   const serviceWorker=navigator.serviceWorker;
   let registration,installing,banner,reloadTimer;
   let controller=serviceWorker.controller,checking=false,updated=false,reloaded=false;
-  let last=-Infinity,dismissedAt=-Infinity;
+  let last=-Infinity;
 
   const status=document.createElement('div');
   status.className='sr-only';
@@ -35,14 +35,8 @@ export function watchForUpdates({interval=5*60*1000}={}){
     }
   };
   const notify=()=>{
-    if(banner||reloaded||Date.now()-dismissedAt<interval)return;
-    banner=show(requestReload,()=>{
-      if(reloadTimer!==undefined)return;
-      banner.remove();
-      banner=undefined;
-      status.textContent='';
-      dismissedAt=Date.now();
-    });
+    if(banner||reloaded)return;
+    banner=show(requestReload);
     status.textContent=UPDATE_MESSAGE;
   };
   const notifyIfReady=()=>{
@@ -70,7 +64,6 @@ export function watchForUpdates({interval=5*60*1000}={}){
       reload();
     }else{
       updated=true;
-      dismissedAt=-Infinity;
       notify();
     }
   });
@@ -102,7 +95,7 @@ export function watchForUpdates({interval=5*60*1000}={}){
   runWhenIdle(probe,{timeout:2000,fallbackDelay:1000});
 }
 
-function show(onReload,onDismiss){
+function show(onReload){
   const bar=document.createElement('div');
   bar.className='update-banner';
 
@@ -116,17 +109,10 @@ function show(onReload,onDismiss){
   reload.textContent='Tải lại';
   reload.onclick=()=>{
     reload.disabled=true;
-    later.disabled=true;
     onReload();
   };
 
-  const later=document.createElement('button');
-  later.type='button';
-  later.className='button small';
-  later.textContent='Để sau';
-  later.onclick=onDismiss;
-
-  bar.append(label,reload,later);
+  bar.append(label,reload);
   document.body.append(bar);
   return bar;
 }

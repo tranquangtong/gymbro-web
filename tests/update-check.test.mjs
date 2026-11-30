@@ -8,7 +8,7 @@ function simulatePage(t,{active={},controller=active,waiting=false}={}){
   const elements=[],messages=[],timers=new Map();
   const worker=new EventTarget(),registration=new EventTarget(),serviceWorker=new EventTarget();
   const document=new EventTarget(),window=new EventTarget();
-  let idle,poll,now=0,checks=0,navigations=0;
+  let idle,checks=0,navigations=0;
   worker.postMessage=message=>messages.push(message);
   Object.assign(registration,{
     active,installing:waiting?null:worker,waiting:waiting?worker:null,
@@ -24,7 +24,6 @@ function simulatePage(t,{active={},controller=active,waiting=false}={}){
     children:[],attributes:{},
     setAttribute(key,value){this.attributes[key]=value;},
     append(...children){this.children.push(...children);},
-    remove(){elements.splice(elements.indexOf(this),1);},
   });
   Object.assign(document,{
     visibilityState:'visible',createElement:element,
@@ -35,8 +34,7 @@ function simulatePage(t,{active={},controller=active,waiting=false}={}){
   define('document',document);
   define('window',window);
   define('requestIdleCallback',callback=>{idle=callback;});
-  t.mock.method(Date,'now',()=>now);
-  t.mock.method(globalThis,'setInterval',callback=>{poll=callback;});
+  t.mock.method(globalThis,'setInterval',()=>{});
   t.mock.method(globalThis,'setTimeout',(callback,delay)=>{
     const id=Symbol();
     timers.set(id,{callback,delay});
@@ -53,20 +51,21 @@ function simulatePage(t,{active={},controller=active,waiting=false}={}){
       serviceWorker.dispatchEvent(new Event('controllerchange'));
     },
     runIdle:async()=>{idle();await flush();},
-    runPoll:async time=>{now=time;poll();await flush();},
   };
 }
 
-test('a waiting worker at startup shows an announced banner with both actions',async t=>{
+test('a waiting worker at startup shows an announced banner with only a reload button',async t=>{
   const page=simulatePage(t,{waiting:true});
   watchForUpdates();
   assert.equal(page.status().textContent,undefined);
   await page.runIdle();
-  const [label,reload,later]=page.banner().children;
+  const {children}=page.banner();
+  assert.equal(children.length,2);
+  const [label,reload]=children;
   assert.equal(label.textContent,'Đã có phiên bản GymBro mới');
   assert.equal(page.status().textContent,label.textContent);
-  assert.deepEqual([reload.textContent,later.textContent],['Tải lại','Để sau']);
-  assert.deepEqual([reload.type,later.type],['button','button']);
+  assert.equal(reload.textContent,'Tải lại');
+  assert.equal(reload.type,'button');
   assert.equal(page.checks(),0);
 });
 
@@ -114,19 +113,6 @@ test('Tải lại falls back after three seconds if controllerchange is missing'
   callback();
   page.control();
   assert.equal(page.navigations(),1);
-});
-
-test('Để sau dismisses the banner until the next interval',async t=>{
-  const page=simulatePage(t,{waiting:true});
-  watchForUpdates({interval:5000});
-  await page.runIdle();
-  page.banner().children[2].onclick();
-  assert.equal(page.banner(),undefined);
-  assert.equal(page.status().textContent,'');
-  await page.runPoll(4999);
-  assert.equal(page.banner(),undefined);
-  await page.runPoll(5000);
-  assert.ok(page.banner());
 });
 
 test('a controller change initiated by another tab offers a manual reload',async t=>{
