@@ -69,6 +69,19 @@ export function parseMeals(text,{date,meal='lunch',foods=DEFAULT_FOODS,servings=
   }
   return [validateRecord('WebMeals',r)];
 }
+const EXERCISE_ALIASES=new Map([
+  ['pec deck','Machine chest fly'],
+  ['pec deck fly','Machine chest fly'],
+  ['reverse pec deck','Reverse pec deck fly'],
+  ['reverse fly','Reverse pec deck fly'],
+  ['squeeze press','Hex press'],
+  ['ep nguc giua','Hex press'],
+  ['incline squeeze press','Incline hex press'],
+  ['cable fly','Standing high-to-low chest fly'],
+  ['high to low cable fly','Standing high-to-low chest fly']
+]);
+const exerciseName=name=>EXERCISE_ALIASES.get(norm(name))??name;
+
 export function parseWorkouts(text,{date}={}){
   const lines=String(text).split(/[\n;]+/).map(s=>s.trim()).filter(Boolean);
   if(!lines.length||lines.length>30||text.length>10000)throw Error('Nhập từ 1 đến 30 bài, mỗi bài một dòng.');
@@ -99,13 +112,15 @@ export function parseWorkouts(text,{date}={}){
     else throw Error('Chưa đọc được set/reps: '+raw+'. Dùng 3x12 hoặc 3 set 12 reps.');
     const end=Math.min(exerciseEnd,kg?.index??Infinity);r.exercise=line.slice(0,end).replace(/(?:counterweight|trợ lực|tro luc)\s*$/i,'').replace(/[,:\s]+$/,'').replace(/\s*(bodyweight|bw)\s*$/i,'').trim();
     if(!r.exercise)throw Error('Hãy thêm tên bài tập.');
+    if(r.kind==='strength')r.exercise=exerciseName(r.exercise);
     if(count<1||count>50)throw Error('Mỗi bài từ 1 đến 50 set.');
     r.sets_json=JSON.stringify(Array.from({length:count},()=>({weight_kg:r.kind==='bodyweight'&&!kg?'':round(number(kg[1])*(dumbbell?number(dumbbell[1]):eachReps?2:1)),reps})));
     validateRecord('WebWorkouts',r);return r;
   });
 }
 export function compactWorkout(fields,{date}={}){
-  const kind=fields.kind||'strength',r={...base(date),exercise:kind==='rest'?'Ngày nghỉ':String(fields.exercise||'').trim(),kind,sets_json:'[]',duration_min:kind==='cardio'?Number(fields.duration):'',kcal_burned_est:''};
+  const kind=fields.kind||'strength',name=String(fields.exercise||'').trim();
+  const r={...base(date),exercise:kind==='rest'?'Ngày nghỉ':kind==='strength'?exerciseName(name):name,kind,sets_json:'[]',duration_min:kind==='cardio'?Number(fields.duration):'',kcal_burned_est:''};
   if(['strength','assisted','bodyweight'].includes(kind)){
     const count=Number(fields.count);if(!Number.isInteger(count)||count<1||count>50)throw Error('Set phải là số nguyên từ 1 đến 50.');
     if(kind!=='bodyweight'&&String(fields.kg??'').trim()==='')throw Error('Nhập kg cho bài tập.');
