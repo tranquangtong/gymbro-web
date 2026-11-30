@@ -54,7 +54,7 @@ function setRepo(mode){if(mode!=='firebase')throw Error('Cần đăng nhập Fir
 function filtered(table,from,to=from){return active(state.data[table]).filter(r=>r.date>=from&&r.date<=to);}
 function button(text,action,cls='',ico='plus',extra=''){return `<button class="button ${cls}" data-action="${action}" ${extra}>${ico?icon(ico):''}${text}</button>`;}
 function empty(title,text,action='',actionText=''){return `<div class="empty-state"><div class="empty-icon">${icon('leaf')}</div><h3>${title}</h3><p>${text}</p>${action?button(actionText,action,'primary'):''}</div>`;}
-function heading(eyebrow,title,description,tools=''){return `<div class="page-heading"><div><p class="eyebrow">${eyebrow}</p><h1>${title}</h1><p>${description}</p></div>${tools===false?'':tools||`<div class="date-pill">${icon('calendar')}<span>Hôm nay</span>${dateLabel(today())}</div>`}</div>`;}
+function heading(eyebrow,title,description,tools=''){return `<div class="page-heading"><div>${eyebrow?`<p class="eyebrow">${eyebrow}</p>`:''}<h1>${title}</h1>${description?`<p>${description}</p>`:''}</div>${tools===false?'':tools||`<div class="date-pill">${icon('calendar')}<span>Hôm nay</span>${dateLabel(today())}</div>`}</div>`;}
 function floatingLogActions(type='both'){
   return `<div class="floating-log-actions" role="group" aria-label="Thêm nhật ký">${type!=='gym'?button('Thêm món','new-meal','primary floating-log-button','plus','type="button"'):''}${type!=='eat'?button('Thêm bài tập','new-workout','workout-log-button floating-log-button','plus','type="button"'):''}</div>`;
 }
@@ -190,20 +190,18 @@ function historyResultsBody(){
   }
   const now=today(),month=cal.validMonth(state.calMonth)&&state.calMonth<=cal.monthOf(now)?state.calMonth:cal.monthOf(now),t=currentNutritionTargets(state.data.WebProfile),targets={kcalTarget:num(t.kcal_target),proteinTarget:num(t.protein_target)};
   const thisWeek=cal.weekKey(now),week=cal.validWeek(state.calWeek)&&state.calWeek<=thisWeek?state.calWeek:thisWeek;
-  const weekDays=cal.calendarWeek(state.data,week,{current:now,profile:t}),wStats=cal.weekStats(weekDays),prevWeek=cal.shiftWeek(week,-1);
-  const prevWeekStats=prevWeek?cal.weekStats(cal.calendarWeek(state.data,prevWeek,{current:now,profile:t})):null;
-  const wInsights=cal.weekInsights(wStats,prevWeekStats,{...targets,prevLabel:prevWeek?`tuần ${Number(prevWeek.slice(6))}`:'tuần trước'});
+  const weekDays=cal.calendarWeek(state.data,week,{current:now,profile:t});
   const days=cal.calendarMonth(state.data,month,{current:now,...targets}),stats=cal.monthStats(days),prevMonth=cal.shiftMonth(month,-1),prev=cal.monthStats(cal.calendarMonth(state.data,prevMonth,{current:now,...targets}));
   const insights=cal.monthInsights(stats,prev,{...targets,prevLabel:cal.monthLabel(prevMonth).replace(',','').toLowerCase()});
   const open=days.filter(d=>!d.future),has=d=>d.intake!==null||d.session||d.rest||d.protein!==null;
   const selected=open.some(d=>d.date===state.calDay)?state.calDay:open.find(d=>d.today)?.date||[...open].reverse().find(has)?.date||open.at(-1)?.date||null;
   const day=days.find(d=>d.date===selected);
   lastCalendar={cal,days,targets};
-  return `<section class="card week-card">${cal.renderWeek({key:week,days:weekDays,stats:wStats,insights:wInsights,current:now,selected})}</section><section class="card cal-card">${cal.renderCalendar({month,days,stats,insights,selected,current:now,...targets})}</section>`+renderCalDayPanel(cal,day,selected,targets);
+  return `<section class="card week-card">${cal.renderWeek({key:week,days:weekDays,current:now,selected})}</section><section class="card cal-card">${cal.renderCalendar({month,days,stats,insights,selected,current:now,...targets})}</section>`+renderCalDayPanel(cal,day,selected,targets);
 }
 function historyPage(){
   const tools=`<div class="page-tools">${button('Xuất JSON','export','','download')}</div>`,search=`<label class="cal-search">Tìm trong nhật ký<input id="history-search" type="search" value="${esc(state.search)}" placeholder="Tên món, bài tập, ghi chú…"></label>`;
-  return heading('','Nhật ký','Theo tuần và theo tháng: kcal, macro và tập luyện từng ngày. Chạm vào một ngày để xem và sửa.',tools)+search+`<div id="history-results">${historyResultsBody()}</div>`;
+  return heading('','Nhật ký','',tools)+search+`<div id="history-results">${historyResultsBody()}</div>`;
 }
 const WEEKDAYS=['CN','Thứ 2','Thứ 3','Thứ 4','Thứ 5','Thứ 6','Thứ 7'];
 function historyDay(date,items,first,target=num(currentNutritionTargets(state.data.WebProfile).kcal_target)){const meals=items.filter(x=>x.table==='WebMeals').map(x=>x.r).filter(r=>String(r.skipped).toLowerCase()!=='true'),known=meals.filter(r=>num(r.kcal)!==null),kcal=known.reduce((n,r)=>n+Number(r.kcal),0),workouts=items.filter(x=>x.table==='WebWorkouts').map(x=>x.r),sets=workoutSummary(workouts).sets,rest=workouts.length&&workouts.every(r=>r.kind==='rest');const open=state.historyOpen.has(date)||(first&&!state.historyTouched.has(date));const pct=target>0?Math.min(100,kcal/target*100):0;return `<details class="history-day" data-date="${date}" ${open?'open':''}><summary><span class="history-daynum">${Number(date.slice(8))}<small>${WEEKDAYS[new Date(date+'T12:00:00Z').getUTCDay()]}, ${date.slice(5,7)}/${date.slice(0,4)}</small></span><span><span class="history-meta"><strong>${known.length?fmt(kcal)+' kcal':meals.length?'Chưa có kcal':'Không ghi ăn'}${known.length<meals.length&&known.length?'*':''}</strong><span class="${sets?'gym':'none'}">${sets?'Tập '+sets+' set':rest?'Ngày nghỉ':'Không tập'}</span></span>${target>0?`<span class="history-bar${kcal>target?' over':''}" aria-label="${fmt(kcal)} trên mục tiêu ${fmt(target)} kcal"><span style="width:${pct.toFixed(1)}%"></span></span>`:''}</span><span class="history-chevron">${icon('chevron')}</span></summary><div class="history-day-body">${items.map(({table,r})=>logRow(table,r)).join('')}</div></details>`;}
@@ -342,7 +340,7 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
   if(a==='account-view'||a==='account-settings'){closeAccount();if(route()==='settings')return render();location.hash='settings';return;}
   if(a==='account-admin'){closeAccount();location.hash='admin';return;}
   if(a==='account-refresh'){closeAccount();return refreshData();}
-  if(a==='week-prev'||a==='week-next'||a==='week-today'){const cal=await calendarLoader.load(),cur=cal.weekKey(today()),base=cal.validWeek(state.calWeek)?state.calWeek:cur,next=a==='week-today'?cur:cal.shiftWeek(base,a==='week-prev'?-1:1);state.calWeek=!next||next>cur?cur:next;render();const prevWeek=cal.shiftWeek(state.calWeek,-1);return ensureRange(cal.weekMonday(prevWeek||state.calWeek));}
+  if(a==='week-prev'||a==='week-next'||a==='week-today'){const cal=await calendarLoader.load(),cur=cal.weekKey(today()),base=cal.validWeek(state.calWeek)?state.calWeek:cur,next=a==='week-today'?cur:cal.shiftWeek(base,a==='week-prev'?-1:1);state.calWeek=!next||next>cur?cur:next;render();return ensureRange(cal.weekMonday(state.calWeek));}
   if(a==='cal-prev'||a==='cal-next'||a==='cal-today'){const cal=await calendarLoader.load(),cur=cal.monthOf(today()),base=cal.validMonth(state.calMonth)?state.calMonth:cur,next=a==='cal-today'?cur:cal.shiftMonth(base,a==='cal-prev'?-1:1);state.calMonth=next>cur?cur:next;state.calDay=null;render();return ensureRange(cal.shiftMonth(state.calMonth,-1)+'-01');}
   if(a==='cal-day'){
     const date=el.dataset.date,month=date?.slice(0,7),cal=lastCalendar?.cal;
