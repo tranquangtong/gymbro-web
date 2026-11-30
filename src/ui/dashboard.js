@@ -1,5 +1,5 @@
 import {currentNutritionTargets} from '../data/access.js';
-import {active,num,shiftDate,dateLabel,today,workoutSummary,norm,setsOf} from '../core/core.js';
+import {active,num,shiftDate,dateLabel,today,workoutSummary,norm,setsOf,exerciseKey} from '../core/core.js';
 export const DASHBOARD_DAYS=12;
 const skipped=r=>String(r.skipped).toLowerCase()==='true';
 const valid=v=>num(v)!==null&&num(v)>=0;
@@ -251,6 +251,16 @@ export function compactExercise(row){
 }
 export function renderWorkoutInsight(rows){
  const insight=workoutInsight(rows),summary=workoutSummary(rows);
- const exerciseCount=new Set(insight.entries.map(e=>e.row.kind+':'+norm(e.row.exercise))).size;
+ const exerciseCount=new Set(insight.entries.map(e=>exerciseKey(e.row.exercise))).size;
  return `<div class="workout-session-title">${escape(insight.label)}</div>${insight.extras.length?`<p class="card-sub">+ ${escape(insight.extras.join(' · '))}</p>`:''}${insight.muscles.length?`<p class="workout-muscles">${escape(insight.muscles.join(' · '))}</p>`:''}${exerciseCount?`<p class="workout-day-totals">${exerciseCount} bài · ${summary.sets} set${summary.minutes>0?' · '+format(summary.minutes,1)+' phút đã ghi':''}</p>`:''}${insight.unknown?'<p class="form-note">Có bài chưa nhận diện nhóm cơ.</p>':''}`;
+}
+
+export function previousSessionIndex(workouts,beforeDate){
+ const best=new Map();
+ for(const row of active(workouts)){
+  if(row.kind==='rest'||row.kind==='cardio'||!(row.date<beforeDate))continue;
+  const key=row.kind+'|'+exerciseKey(row.exercise),current=best.get(key);
+  if(!current||row.date>current.date||(row.date===current.date&&String(row.created_at||'')>String(current.created_at||'')))best.set(key,row);
+ }
+ return best;
 }

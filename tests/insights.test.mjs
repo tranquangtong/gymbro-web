@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {estimateMacroTargets,suggestMacroGoal,profileDetails,currentNutritionTargets} from '../src/data/access.js';
-import {macroProgress,renderMacroDials,classifyExercise,workoutInsight,compactExercise,renderWorkoutInsight} from '../src/ui/dashboard.js';
+import {macroProgress,renderMacroDials,classifyExercise,workoutInsight,compactExercise,renderWorkoutInsight,previousSessionIndex} from '../src/ui/dashboard.js';
 import {cleanRecord} from '../src/core/migration.js';
 const row=(exercise,extra={})=>({exercise,kind:'strength',sets_json:JSON.stringify([{weight_kg:40,reps:12},{weight_kg:40,reps:12},{weight_kg:50,reps:10}]),...extra});
 const input={weight_kg:85,tdee_kcal:2600,bmr_kcal:1800,age:29};
@@ -48,4 +48,19 @@ test('Dashboard workout summary counts distinct exercises and total sets without
  const rows=[...Array.from({length:4},()=>row('incline chest press machine',{sets_json:'[{"weight_kg":50,"reps":13}]'})),...Array.from({length:4},()=>row('shoulder press machine',{sets_json:'[{"weight_kg":36,"reps":12}]'})),row('Đi bộ',{kind:'cardio',duration_min:18,sets_json:'[]'})];
  const html=renderWorkoutInsight(rows);assert.match(html,/Upper body/);assert.match(html,/Cardio/);assert.match(html,/3 bài · 8 set · 18 phút đã ghi/);assert.doesNotMatch(html,/<li>|workout-session-list|incline chest press machine|50 kg/);
  assert.doesNotMatch(renderWorkoutInsight([row('Nghỉ',{kind:'rest'})]),/0 bài|0 set/);
+});
+
+test('Dashboard counts spelling and kind variants once but retains all recorded sets',()=>{
+ const rows=[row('Reverse grip lat pull down'),row('Reverse grip lat pulldown',{kind:'assisted'}),row('Lat pulldown')];
+ assert.match(renderWorkoutInsight(rows),/2 bài · 9 set/);
+});
+
+test('Previous-session matching uses canonical names within each kind',()=>{
+ const strength=row('reverse grip lat pull down',{date:'2026-10-30'});
+ const assisted=row('Reverse grip lat pulldown',{kind:'assisted',date:'2026-10-30'});
+ const rows=[strength,assisted,row('Lat pulldown',{date:'2026-10-30'}),row('Reverse grip lat pulldown',{date:'2026-10-31'})];
+ const index=previousSessionIndex(rows,'2026-10-31');
+ assert.equal(index.get('strength|reversegriplatpulldown'),strength);
+ assert.equal(index.get('assisted|reversegriplatpulldown'),assisted);
+ assert.notEqual(index.get('strength|latpulldown'),strength);
 });
