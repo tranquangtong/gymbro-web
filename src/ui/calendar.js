@@ -1,7 +1,7 @@
 // Month calendar for the Nhật ký page: per-day intake vs kcal target, workout kcal and
 // protein progress, plus month insights that compare patterns instead of listing numbers.
-import {active,num,today,workoutSummary} from '../core/core.js';
-import {dayEnergy} from './dashboard.js';
+import {active,MEALS,num,setsOf,shiftDate,today,workoutSummary} from '../core/core.js';
+import {dayEnergy,macroProgress} from './dashboard.js';
 
 export const KCAL_BAND=0.10; // within ±10% of the kcal target counts as on target
 const WEEK=['T2','T3','T4','T5','T6','T7','CN'];
@@ -23,6 +23,110 @@ export function kcalStatus(intake,target){
   if(intake===null||intake===undefined)return 'none';
   if(!(target>0))return 'logged';
   const r=intake/target;return r<1-KCAL_BAND?'under':r>1+KCAL_BAND?'over':'on';
+}
+
+const DATE_KEY=/^\d{4}-\d{2}-\d{2}$/;
+const WEEK_KEY=/^(\d{4})-W(0[1-9]|[1-4]\d|5[0-3])$/;
+const WEEK_MS=7*24*60*60*1000;
+const utcNoon=date=>Date.parse(date+'T12:00:00Z');
+const dayMonth=date=>`${date.slice(8)}/${date.slice(5,7)}`;
+const firstMonday=year=>{
+  const jan4=`${year}-01-04`;
+  return shiftDate(jan4,-weekdayIndex(jan4));
+};
+
+export function isoWeek(date){
+  if(typeof date!=='string'||!DATE_KEY.test(date)||!Number.isFinite(utcNoon(date))||shiftDate(date,0)!==date)return null;
+  const weekday=weekdayIndex(date);
+  const thursday=shiftDate(date,3-weekday),monday=shiftDate(date,-weekday),sunday=shiftDate(date,6-weekday);
+  if(![thursday,monday,sunday].every(d=>DATE_KEY.test(d)))return null;
+  const year=thursday.slice(0,4);
+  const week=1+(utcNoon(monday)-utcNoon(firstMonday(year)))/WEEK_MS;
+  return {year:Number(year),week,monday,sunday};
+}
+
+export function weekKey(date){
+  const w=isoWeek(date);
+  return w?`${String(w.year).padStart(4,'0')}-W${String(w.week).padStart(2,'0')}`:null;
+}
+
+export function weekMonday(key){
+  const match=typeof key==='string'&&WEEK_KEY.exec(key);
+  if(!match)return null;
+  const monday=shiftDate(firstMonday(match[1]),(Number(match[2])-1)*7);
+  return weekKey(monday)===key?monday:null;
+}
+
+export function validWeek(key){return weekMonday(key)!==null;}
+
+export function shiftWeek(key,n){
+  const monday=weekMonday(key);
+  if(!monday||!Number.isSafeInteger(n))return null;
+  const shifted=new Date(utcNoon(monday)+n*WEEK_MS);
+  return Number.isFinite(shifted.getTime())?weekKey(shifted.toISOString().slice(0,10)):null;
+}
+
+export function weekDates(key){
+  const monday=weekMonday(key);
+  return monday?Array.from({length:7},(_,i)=>shiftDate(monday,i)):[];
+}
+
+export function weekLabel(key){
+  const monday=weekMonday(key);
+  if(!monday)return '';
+  const sunday=shiftDate(monday,6);
+  const start=dayMonth(monday)+(monday.slice(0,4)===sunday.slice(0,4)?'':`/${monday.slice(0,4)}`);
+  return `Tuần ${Number(key.slice(6))} · ${start} – ${dayMonth(sunday)}/${sunday.slice(0,4)}`;
+}
+
+const MEAL_ORDER=Object.keys(MEALS);
+const knownAmount=value=>{
+  const amount=num(value);
+  return amount!==null&&amount>=0?amount:null;
+};
+
+function weekWorkout(row){
+  const sets=setsOf(row);
+  const load=set=>set.weight_kg??(row.kind==='assisted'?Infinity:0);
+  let bestSet=null;
+  for(const set of sets){
+    const candidate={weight_kg:knownAmount(set.weight_kg),reps:num(set.reps)};
+    if(!(candidate.reps>0))continue;
+    const betterLoad=bestSet&&(row.kind==='assisted'?load(candidate)<load(bestSet):load(candidate)>load(bestSet));
+    if(!bestSet||betterLoad||(load(candidate)===load(bestSet)&&candidate.reps>bestSet.reps))bestSet=candidate;
+  }
+  return {id:row.id,exercise:row.exercise,kind:row.kind,sets:sets.length,bestSet,
+    duration_min:knownAmount(row.duration_min),kcal_burned_est:knownAmount(row.kcal_burned_est)};
+}
+
+export function calendarWeek(data,key,{current=today(),profile={}}={}){
+  const dates=weekDates(key);
+  if(!dates.length)return [];
+  const index=rows=>{
+    const byDate=new Map(dates.map(date=>[date,[]]));
+    for(const row of active(rows||[]))byDate.get(row.date)?.push(row);
+    return byDate;
+  };
+  const mealsByDate=index(data.WebMeals),workoutsByDate=index(data.WebWorkouts);
+  return dates.map(date=>{
+    const mealRows=mealsByDate.get(date),workoutRows=workoutsByDate.get(date);
+    const items=macroProgress(mealRows,profile??{});
+    const totals=Object.fromEntries(items.map(({key,value})=>[key,value]));
+    const macros=Object.fromEntries(items.map(({key,value,target,percent,incomplete})=>[key,{value,target,pct:percent,incomplete}]));
+    const slots=new Map([...MEAL_ORDER,'other'].map(meal=>[meal,{meal,rows:[],skipped:false}]));
+    for(const row of mealRows){
+      const slot=slots.get(row.meal)||slots.get('other');
+      if(skipped(row)){slot.skipped=true;continue;}
+      slot.rows.push({id:row.id,food:row.food,portion:row.portion??'',meal:row.meal,
+        kcal:knownAmount(row.kcal),protein:knownAmount(row.protein),carbs:knownAmount(row.carbs),fat:knownAmount(row.fat)});
+    }
+    const meals=[...slots.values()].filter(slot=>slot.meal!=='other'||slot.rows.length||slot.skipped);
+    const training=workoutRows.filter(row=>row.kind!=='rest');
+    const {rest,burned}=dayEnergy([],workoutRows,date);
+    return {date,weekday:weekdayIndex(date),future:date>current,today:date===current,meals,
+      workouts:training.map(weekWorkout),rest,totals,macros,status:kcalStatus(totals.kcal,macros.kcal.target),
+      sets:workoutSummary(training).sets,burned};
+  });
 }
 
 // One entry per date of the month, with targets applied. Indexed by date in O(N) once.
@@ -93,6 +197,87 @@ export function monthInsights(stats,prev=null,{kcalTarget=null,proteinTarget=nul
     out.push({tone:'info',lead:`So với ${prevLabel||'tháng trước'}`,text:parts.join(', ')+'.'});
   }
   if(stats.missingDays>0)out.push({tone:'muted',lead:`${stats.missingDays} ngày chưa ghi ăn uống`,text:'không tính vào trung bình.'});
+  return out;
+}
+
+function weekHighlights(days,key,rank){
+  const ranked=[...days].sort((a,b)=>rank(a)-rank(b));
+  const first=ranked[0],last=ranked.at(-1);
+  if(ranked.length<2||rank(first)===rank(last))return null;
+  const highlight=d=>({date:d.date,value:d.totals[key],pct:d.macros[key].pct});
+  return {highlightMacro:key,bestDay:highlight(first),worstDay:highlight(last)};
+}
+
+export function weekStats(days){
+  const closed=days.filter(d=>!d.future&&!d.today);
+  const logged=closed.filter(d=>d.totals.kcal!==null);
+  const withTarget=logged.filter(d=>d.macros.kcal.pct!==null);
+  const proteinLogged=closed.filter(d=>d.totals.protein!==null);
+  const proteinDays=proteinLogged.filter(d=>d.macros.protein.pct!==null);
+  const sessions=days.filter(d=>!d.future&&d.workouts.length);
+  const burnKnown=sessions.filter(d=>d.burned!==null);
+  const avgPct=(entries,key)=>mean(entries.map(d=>d.macros[key].pct).filter(pct=>pct!==null));
+  const highlights=weekHighlights(withTarget,'kcal',d=>Math.abs(d.macros.kcal.pct-100))
+    ??weekHighlights(proteinLogged,'protein',d=>-d.totals.protein)
+    ??{highlightMacro:null,bestDay:null,worstDay:null};
+  return {
+    closedDays:closed.length,loggedDays:logged.length,missingDays:closed.length-logged.length,
+    avgIntake:mean(logged.map(d=>d.totals.kcal)),avgIntakePct:avgPct(withTarget,'kcal'),
+    withTarget:withTarget.length,under:withTarget.filter(d=>d.status==='under').length,
+    on:withTarget.filter(d=>d.status==='on').length,over:withTarget.filter(d=>d.status==='over').length,
+    proteinDays:proteinDays.length,proteinHits:proteinDays.filter(d=>d.macros.protein.pct>=100).length,
+    avgProtein:mean(proteinLogged.map(d=>d.totals.protein)),avgProteinPct:avgPct(proteinDays,'protein'),
+    avgCarbsPct:avgPct(closed,'carbs'),avgFatPct:avgPct(closed,'fat'),
+    sessions:sessions.length,trainingLoggedDays:days.filter(d=>!d.future&&(d.rest||d.workouts.length)).length,
+    sets:sessions.reduce((n,d)=>n+d.sets,0),burnTotal:burnKnown.reduce((n,d)=>n+d.burned,0),burnKnown:burnKnown.length,
+    ...highlights
+  };
+}
+
+export function weekInsights(stats,prev=null,{kcalTarget=null,proteinTarget=null,prevLabel=''}={}){
+  const out=[];
+  const extremes=stats.bestDay&&stats.worstDay
+    ? stats.highlightMacro==='kcal'
+      ? ` Ngày ${dayMonth(stats.bestDay.date)} gần mục tiêu nhất (${format(stats.bestDay.pct)}%), ngày ${dayMonth(stats.worstDay.date)} lệch nhiều nhất (${format(stats.worstDay.pct)}%).`
+      : ` Protein cao nhất ngày ${dayMonth(stats.bestDay.date)} (${format(stats.bestDay.value,1)} g), thấp nhất ngày ${dayMonth(stats.worstDay.date)} (${format(stats.worstDay.value,1)} g).`
+    : '';
+
+  if(stats.loggedDays){
+    const target=num(kcalTarget)>0?` ${format(kcalTarget)} kcal`:' đã đặt';
+    const intake=`Trung bình ${format(stats.avgIntake)} kcal/ngày`;
+    out.push(stats.withTarget
+      ? {tone:stats.on>=stats.withTarget/2?'ok':'warn',lead:`Kcal đúng mục tiêu ${stats.on}/${stats.withTarget} ngày`,text:`${intake} (${format(stats.avgIntakePct)}% mục tiêu${target}).${stats.highlightMacro==='kcal'?extremes:''}`}
+      : {tone:'info',lead:'Năng lượng đã ghi trong tuần',text:`${intake} trên ${stats.loggedDays} ngày có số liệu.`});
+  }
+
+  const macros=[];
+  if(stats.avgProtein!==null){
+    const target=num(proteinTarget)>0?` ${format(proteinTarget,1)} g`:' đã đặt';
+    const pct=stats.avgProteinPct!==null?` (${format(stats.avgProteinPct)}% mục tiêu${target})`:'';
+    macros.push(`Protein trung bình ${format(stats.avgProtein,1)} g${pct}`);
+  }
+  if(stats.avgCarbsPct!==null)macros.push(`carbs ${format(stats.avgCarbsPct)}% mục tiêu`);
+  if(stats.avgFatPct!==null)macros.push(`chất béo ${format(stats.avgFatPct)}% mục tiêu`);
+  if(macros.length){
+    out.push({tone:stats.proteinDays?(stats.proteinHits>=stats.proteinDays*.7?'ok':'warn'):'info',
+      lead:stats.proteinDays?`Protein đạt ${stats.proteinHits}/${stats.proteinDays} ngày có số liệu`:'Các chất dinh dưỡng đã ghi',
+      text:macros.join(', ')+'.'+(stats.highlightMacro==='protein'?extremes:'')});
+  }
+
+  if(stats.sessions){
+    const burn=stats.burnKnown?` Tiêu hao ước tính ${format(stats.burnTotal)} kcal trong ${stats.burnKnown}/${stats.sessions} buổi có số liệu.`:'';
+    out.push({tone:'info',lead:`Tập ${stats.sessions} buổi trong tuần`,text:`Tổng ${stats.sets} set.${burn}`});
+  }
+
+  if(prev){
+    const parts=[];
+    if(prev.loggedDays&&stats.loggedDays)parts.push(`kcal trung bình ${signed(Math.round(stats.avgIntake-prev.avgIntake))} mỗi ngày`);
+    if(prev.proteinDays&&stats.proteinDays)parts.push(`tỷ lệ ngày đạt protein ${format(prev.proteinHits/prev.proteinDays*100)}% → ${format(stats.proteinHits/stats.proteinDays*100)}%`);
+    if(prev.trainingLoggedDays&&stats.trainingLoggedDays)parts.push(`${prev.sessions} → ${stats.sessions} buổi tập (${signed(stats.sets-prev.sets)} set)`);
+    if(parts.length)out.push({tone:'info',lead:`So với ${prevLabel||'tuần trước'}`,text:parts.join(', ')+'.'});
+  }
+
+  if(stats.missingDays)out.push({tone:'muted',lead:`${stats.missingDays} ngày chưa có số liệu kcal`,text:'Trung bình kcal chỉ tính các ngày đã kết thúc và có số liệu.'});
   return out;
 }
 
