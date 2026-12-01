@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { env, token, workerFetch, ADMIN } from './worker-env.mjs';
+import { env, token, workerFetch, ADMIN, NOW } from './worker-env.mjs';
 import { CloudflareRepository } from '../src/data/cloudflare.js';
-import { diffRows } from '../src/data/migrate-cloudflare.js';
+import { diffRows, KINDS } from '../src/data/migrate-cloudflare.js';
+import { localMissingCount, transferLocalData } from '../src/data/sync.js';
 import { shiftDate, today } from '../src/core/core.js';
 
 const meal = (id, date, extra = {}) => ({ id, date, meal: 'lunch', food: 'Phở', portion: '1 tô', kcal: 500, protein: 30, carbs: 60, fat: 15, nutrition_source: 'estimate', created_at: 'c', updated_at: 'u-' + id, deleted: false, ...extra });
@@ -48,7 +49,100 @@ test('admin reads another owner; ordinary users cannot', async () => {
   await a.saveMany('WebMeals', [meal('m1', today())]);
   const admin = await repoFor(e, { sub: 'admin', email: ADMIN }, 'user-a');
   assert.deepEqual((await admin.load()).WebMeals.map(r => r.id), ['m1']);
-  assert.throws(() => new CloudflareRepository({ sessionExpiresAt: Date.now() + 1e6, auth: { currentUser: { uid: 'user-b', email: 'b@x', emailVerified: true } } }, 'user-a', { apiBase: 'https://api.test' }), /Chỉ admin/);
+  const client = await repoFor(e, { sub: 'user-b' }, 'user-a');
+  await assert.rejects(() => client.load(), { code: 'forbidden' });
+});
+
+test('role methods and the read-only trainer repository use the assigned owner', async () => {
+  const e = env(), admin = await repoFor(e, { sub: 'admin', email: ADMIN }), client = await repoFor(e, { sub: 'client' }), trainer = await repoFor(e, { sub: 'trainer', name: 'Huấn luyện viên' });
+  assert.equal((await client.registerOwner()).role, 'client');
+  assert.equal((await admin.registerOwner()).role, 'admin');
+  await trainer.registerOwner();
+  assert.deepEqual(await admin.setRole(trainer.uid, 'trainer'), { ok: true });
+  assert.equal((await trainer.registerOwner()).role, 'trainer');
+  assert.equal(trainer.isTrainer, true);
+  assert.equal(trainer.readOnly, false);
+  assert.deepEqual(await admin.assignTrainer(client.uid, trainer.uid), { ok: true });
+  assert.deepEqual(await trainer.listClients(), [{ uid: client.uid, email: 'a@example.com', display_name: '' }]);
+  assert.deepEqual(await admin.listClients(), []);
+  const users = await admin.listUsers();
+  assert.equal(users.find(u => u.uid === trainer.uid).role, 'trainer');
+  assert.equal(users.find(u => u.uid === client.uid).trainer_uid, trainer.uid);
+  await client.save('WebMeals', meal('m1', today()));
+  const photo = { id: 'p1', meal_id: 'm1', data_url: 'data:image/jpeg;base64,AAAA', created_at: new Date(NOW).toISOString() };
+  await client.savePhoto(photo);
+
+  const posts = [], fetch = workerFetch(e);
+  const repo = new CloudflareRepository(trainer.s, client.uid, { apiBase: 'https://api.test', fetchImpl: (url, init) => {
+    if (init.method === 'POST') posts.push(JSON.parse(init.body));
+    return fetch(url, init);
+  } });
+  assert.equal(repo.role, 'trainer');
+  assert.equal(repo.readOnly, true);
+  assert.deepEqual((await repo.load()).WebMeals.map(r => r.id), ['m1']);
+  assert.deepEqual(await repo.getPhoto('p1'), photo);
+  for (const write of [
+    () => repo.save('WebMeals', meal('x', today())),
+    () => repo.saveMany('WebWorkouts', []),
+    () => repo.saveFood({}),
+    () => repo.seedFoods(),
+    () => repo.savePhoto(photo),
+    () => repo.uploadLocalPhotos(),
+    () => repo.copyRows('WebMeals', [meal('x', today())]),
+    () => repo.importBundle({ data: { WebMeals: [meal('x', today())] } })
+  ]) await assert.rejects(write, { code: 'forbidden', message: /chỉ có quyền xem/ });
+  assert.deepEqual(posts, []);
+
+  const date = '2099-03-04';
+  const note = await repo.saveNote({ date, text: '  Tập đều  ', target_kind: 'WebMeals', target_id: 'm1' });
+  assert.equal(note.text, 'Tập đều');
+  assert.equal(note.author_uid, trainer.uid);
+  assert.equal(note.author_name, 'Huấn luyện viên');
+  assert.equal(note.deleted, false);
+  assert.deepEqual(await client.listNotesForDate(date), [note]);
+  assert.deepEqual(await repo.listNotes({ from: date, to: '2099-03-05' }), [note]);
+  assert.deepEqual(await repo.listNotesForDate('2099-03-05'), []);
+  const edited = await repo.saveNote({ ...note, text: 'Tập tiếp' });
+  assert.equal(edited.id, note.id);
+  assert.notEqual(edited._revision, note._revision);
+  assert.equal((await repo.load()).CoachNotes[0].text, 'Tập tiếp');
+  const deleted = await repo.deleteNote(edited);
+  assert.equal(deleted.deleted, true);
+  assert.deepEqual(await client.listNotesForDate(date), []);
+  assert.equal(posts.length, 3);
+  assert.ok(posts.every(p => p.owner === client.uid && p.kind === 'CoachNotes'));
+
+  const adminRepo = new CloudflareRepository(admin.s, client.uid, { apiBase: 'https://api.test', fetchImpl: fetch });
+  assert.equal(adminRepo.readOnly, false);
+  assert.equal(await adminRepo.save('WebMeals', meal('admin-write', today())), true);
+  assert.deepEqual(await admin.unassignTrainer(client.uid), { ok: true });
+  assert.deepEqual(await trainer.listClients(), []);
+  await assert.rejects(() => repo.getPhoto('p1'), { code: 'forbidden' });
+  await assert.rejects(() => repo.saveNote({ date, text: 'Bị thu hồi' }), { code: 'forbidden' });
+});
+
+test('client sync receives notes but device transfer and bulk copy only write eligible records', async () => {
+  const e = env(), admin = await repoFor(e, { sub: 'admin', email: ADMIN }, 'user-a');
+  const posts = [], fetch = workerFetch(e);
+  const client = await repoFor(e, {}, null, { fetchImpl: (url, init) => {
+    if (init.method === 'POST') posts.push(JSON.parse(init.body));
+    return fetch(url, init);
+  } });
+  assert.deepEqual((await client.load()).CoachNotes, []);
+  const date = '2099-03-04';
+  const note = await admin.saveNote({ date, text: 'Nhận xét' });
+  assert.deepEqual([...await client.poll()], ['CoachNotes']);
+  assert.deepEqual((await client.load()).CoachNotes, [note]);
+  await assert.rejects(() => client.saveNote({ ...note, text: 'Sửa trái quyền' }), { code: 'forbidden' });
+  const otherNote = { ...note, id: 'cached-other' };
+  const localData = { WebMeals: [meal('device-meal', today())], CoachNotes: [note, otherNote] };
+  assert.equal(localMissingCount(localData, await client.load()), 1);
+  const local = { load: async () => localData, loadFoods: async () => [] };
+  assert.deepEqual(await transferLocalData(local, client), { inserted: 1, skipped: 2 });
+  assert.deepEqual(await client.copyRows('CoachNotes', [{ ...otherNote, author_uid: client.uid }]), { saved: 0, skipped: 1 });
+  assert.deepEqual(await admin.copyRows('CoachNotes', [{ ...otherNote, author_uid: 'another-admin' }]), { saved: 0, skipped: 1 });
+  assert.deepEqual(posts.filter(p => p.kind).map(p => p.kind), ['WebMeals']);
+  assert.equal(KINDS.includes('CoachNotes'), false);
 });
 
 test('automatic legacy photo upload runs at idle once per owner across loads',async()=>{

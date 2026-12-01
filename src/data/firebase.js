@@ -11,6 +11,7 @@ import {cleanRecord,validateArchive} from '../core/migration.js';
 
 export const ADMIN_EMAIL='tongquangtran@gmail.com';
 export const isAdmin = user => user?.emailVerified === true && user.email === ADMIN_EMAIL;
+const TABLES=[...Object.keys(SCHEMAS).filter(t=>t!=='CoachNotes'),'Archive'];
 let service;
 export async function firebaseService() {
   if(!service) service=withTimeout(async()=>{
@@ -49,8 +50,9 @@ function firebaseFailure(e){const error=Error(firebaseError(e));if(e.code!==unde
 
 export class FirebaseRepository {
   constructor(s,targetUid=null){if(!s.db)throw Error('Firestore chưa được tải.');this.backendName='Firebase';this.s=s;this.uid=s.auth.currentUser?.uid;if(!this.uid)throw Error('Hãy đăng nhập Google.');this.ownerUid=targetUid||this.uid;this._cache=null;this._loadTask=null;this._cacheVersions={};this.check();this.title=this.ownerUid===this.uid?'Firebase · '+s.auth.currentUser.email:'ADMIN · dữ liệu UID '+this.ownerUid;}
+  get role(){return isAdmin(this.s.auth.currentUser)?'admin':'client';}
   check(){assertSession(this.s.sessionExpiresAt);if(this.s.auth.currentUser?.uid!==this.uid)throw Error('Tài khoản đã thay đổi. Đăng nhập lại trước khi ghi dữ liệu.');if(this.ownerUid!==this.uid&&!isAdmin(this.s.auth.currentUser))throw Error('Chỉ admin được mở dữ liệu người khác.');}
-  ref(table,id){if(![...Object.keys(SCHEMAS),'Archive'].includes(table))throw Error('Loại dữ liệu không hợp lệ.');return this.s.dbSDK.doc(this.s.db,'users',this.ownerUid,table,id);}
+  ref(table,id){if(!TABLES.includes(table))throw Error('Loại dữ liệu không hợp lệ.');return this.s.dbSDK.doc(this.s.db,'users',this.ownerUid,table,id);}
   async registerOwner(){this.check();const user=this.s.auth.currentUser;await this.s.dbSDK.setDoc(this.s.dbSDK.doc(this.s.db,'users',this.uid),{uid:this.uid,email:user.email,display_name:user.displayName||'',updated_at:new Date().toISOString()});}
   async listUsers(){this.check();if(!isAdmin(this.s.auth.currentUser))throw Error('Chỉ admin được xem danh sách tài khoản.');const snapshot=await this.s.dbSDK.getDocsFromServer(this.s.dbSDK.collection(this.s.db,'users'));return snapshot.docs.map(d=>({...d.data(),uid:d.id}));}
   rememberSaved(table,records,version){
@@ -63,7 +65,7 @@ export class FirebaseRepository {
     this.check();if(this._cache&&!force)return structuredClone(this._cache);
     if(this._loadTask)return structuredClone(await this._loadTask);
     this._loadTask=(async()=>{const data=emptyData(),versions={...this._cacheVersions};try{
-      await Promise.all([...Object.keys(SCHEMAS),'Archive'].map(async table=>{
+      await Promise.all(TABLES.map(async table=>{
         const q=this.s.dbSDK.collection(this.s.db,'users',this.ownerUid,table),snapshot=await this.s.dbSDK.getDocsFromServer(q);
         data[table]=snapshot.docs.map(d=>({...d.data(),id:d.id,_revision:d.data().updated_at}));
       }));this.check();
@@ -75,7 +77,7 @@ export class FirebaseRepository {
   subscribe(onRows,onError){
     this.check();let stopped=false;const stops=[];
     const stop=()=>{stopped=true;stops.splice(0).forEach(fn=>fn());};
-    try{for(const table of [...Object.keys(SCHEMAS),'Archive']){
+    try{for(const table of TABLES){
       const q=this.s.dbSDK.collection(this.s.db,'users',this.ownerUid,table);
       stops.push(this.s.dbSDK.onSnapshot(q,{includeMetadataChanges:true},snapshot=>{
         if(stopped||snapshot.metadata?.fromCache||snapshot.metadata?.hasPendingWrites)return;
@@ -85,6 +87,7 @@ export class FirebaseRepository {
     return stop;
   }
   async save(table,record,{insertOnly=false}={}){
+    if(table==='CoachNotes')throw Error('Firebase không hỗ trợ lưu nhận xét huấn luyện.');
     this.check();const clean=cleanRecord(table,record);if(table==='Archive')validateArchive(clean);else validateRecord(table,clean);
     const version=this._cacheVersions[table]||0;let inserted=false;
     try{await this.s.dbSDK.runTransaction(this.s.db,async tx=>{
@@ -100,6 +103,7 @@ export class FirebaseRepository {
     });this.check();if(inserted)this.rememberSaved(table,[clean],version);return inserted;}catch(e){throw firebaseFailure(e);}
   }
   async saveMany(table,records){
+    if(table==='CoachNotes')throw Error('Firebase không hỗ trợ lưu nhận xét huấn luyện.');
     this.check();if(!records.length||records.length>100)throw Error('Mỗi lần lưu từ 1 đến 100 mục.');
     const version=this._cacheVersions[table]||0;
     const cleans=records.map(r=>{const clean=cleanRecord(table,r);validateRecord(table,clean);return clean;});
@@ -116,7 +120,7 @@ export class FirebaseRepository {
   async savePhoto(photo){this.check();validatePhoto(photo);if(photoExpired(photo))throw photoExpiryError();try{await this.s.dbSDK.setDoc(this.s.dbSDK.doc(this.s.db,'users',this.ownerUid,'MealPhotos',photo.id),photo);}catch(e){throw firebaseFailure(e);}}
   async getPhoto(id){this.check();const d=await this.s.dbSDK.getDocFromServer(this.s.dbSDK.doc(this.s.db,'users',this.ownerUid,'MealPhotos',id));this.check();if(!d.exists()){const e=Error('Ảnh không còn được lưu (ảnh chỉ giữ 7 ngày).');e.code='photo/not-found';throw e;}const photo=validatePhoto({...d.data(),id:d.id});if(photoExpired(photo))throw photoExpiryError();return photo;}
   async importBundle(bundle,onProgress=()=>{}){
-    const entries=[...Object.keys(SCHEMAS),'Archive'].flatMap(table=>(bundle.data[table]||[]).map(record=>({table,record})));
+    const entries=TABLES.flatMap(table=>(bundle.data[table]||[]).map(record=>({table,record})));
     // Validate the entire payload before any writes. Deterministic IDs make interrupted imports resumable.
     for(const {table,record} of entries){const clean=cleanRecord(table,record);table==='Archive'?validateArchive(clean):validateRecord(table,clean);}
     let inserted=0,skipped=0;

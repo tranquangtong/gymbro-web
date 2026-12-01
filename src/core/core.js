@@ -2,7 +2,8 @@ export const TIMEZONE = 'Asia/Ho_Chi_Minh';
 export const SCHEMAS = {
   WebMeals: ['id','date','meal','food','portion','kcal','protein','carbs','fat','nutrition_source','skipped','notes','created_at','updated_at','deleted'],
   WebWorkouts: ['id','date','exercise','kind','sets_json','duration_min','notes','created_at','updated_at','deleted'],
-  WebProfile: ['id','date','weight_kg','kcal_target','protein_target','notes','created_at','updated_at','deleted']
+  WebProfile: ['id','date','weight_kg','kcal_target','protein_target','notes','created_at','updated_at','deleted'],
+  CoachNotes: ['id','date','text','target_kind','target_id','author_uid','author_name','created_at','updated_at','deleted']
 };
 export const MEALS = { breakfast:'Bữa sáng', lunch:'Bữa trưa', dinner:'Bữa tối', snack:'Bữa phụ' };
 export const KINDS = { strength:'Tạ ngoài', assisted:'Có trợ lực', bodyweight:'Trọng lượng cơ thể', cardio:'Cardio', rest:'Ngày nghỉ' };
@@ -66,6 +67,11 @@ export function validateRecord(table,r) {
     if(r.kind==='cardio'&&(num(r.duration_min)===null||num(r.duration_min)<=0||num(r.duration_min)>1440)) throw Error('Thời lượng cardio phải lớn hơn 0 và tối đa 1440 phút.');
   }
   if(table==='WebProfile') { if(num(r.weight_kg)===null||num(r.weight_kg)<=0) throw Error('Cân nặng phải lớn hơn 0.'); nonneg(r.weight_kg,'Cân nặng',500); ['kcal_target','protein_target'].forEach(k=>nonneg(r[k],k)); }
+  if(table==='CoachNotes'){
+    const length=typeof r.text==='string'?r.text.trim().length:0;
+    if(length<1||length>2000)throw Error('Nội dung nhận xét phải có từ 1 đến 2.000 ký tự.');
+    if(!['','WebMeals','WebWorkouts'].includes(r.target_kind)||typeof r.target_id!=='string'||Boolean(r.target_id)!==Boolean(r.target_kind))throw Error('Mục được nhận xét không hợp lệ.');
+  }
   if(table==='WebMeals'&&r.photo_ids!==undefined&&(!Array.isArray(r.photo_ids)||r.photo_ids.length>3||r.photo_ids.some(id=>typeof id!=='string'||!/^[-a-zA-Z0-9_]{1,100}$/.test(id))))throw Error('Tối đa 3 ảnh hợp lệ cho mỗi món.');
   if(table==='WebWorkouts'){nonneg(r.kcal_burned_est,'Kcal tiêu hao',15000);nonneg(r.duration_min,'Thời lượng',1440);}
   return r;
@@ -89,7 +95,7 @@ export function demoData() {
 
 export class LocalRepository {
   constructor(storage,key='gymbro.v1.local') { this.storage=storage; this.key=key; }
-  read() { const raw=this.storage.getItem(this.key); if(!raw)return null; let d; try{ d=JSON.parse(raw); }catch{throw Error('Dữ liệu trên thiết bị bị lỗi. Hãy xuất bản sao trước khi xử lý.');} if(!d||Object.keys(SCHEMAS).some(t=>!Array.isArray(d[t])))throw Error('Cấu trúc dữ liệu lưu trên thiết bị không hợp lệ.'); return d; }
+  read() { const raw=this.storage.getItem(this.key); if(!raw)return null; let d; try{ d=JSON.parse(raw); }catch{throw Error('Dữ liệu trên thiết bị bị lỗi. Hãy xuất bản sao trước khi xử lý.');} if(!d||Object.keys(SCHEMAS).some(t=>!Array.isArray(d[t])&&(t!=='CoachNotes'||d[t]!==undefined)))throw Error('Cấu trúc dữ liệu lưu trên thiết bị không hợp lệ.'); d.CoachNotes??=[];return d; }
   async load() { return this.read()??emptyData(); }
   async save(table,record){return this.saveMany(table,[record]);}
   async saveMany(table,records){const d=await this.load();for(const r of records){validateRecord(table,r);const i=d[table].findIndex(x=>x.id===r.id),expected=r._originalUpdatedAt??r._revision;if(i>=0&&expected&&d[table][i].updated_at!==expected)throw Error('Mục này đã thay đổi. Làm mới trước khi sửa.');const clean={...r};delete clean._revision;delete clean._originalUpdatedAt;if(i<0)d[table].push(clean);else d[table][i]=clean;}try{this.storage.setItem(this.key,JSON.stringify(d));}catch{throw Error('Không lưu được trên thiết bị. Có thể bộ nhớ đã đầy hoặc bị chặn.');}}

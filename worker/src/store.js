@@ -7,7 +7,7 @@ import { fingerprint } from '../../src/core/reconcile.js';
 import { validatePhoto } from '../../src/core/media.js';
 import { PHOTO_RETENTION_MS } from '../../src/core/photo-retention.js';
 
-export const DATED_KINDS = ['WebMeals', 'WebWorkouts', 'WebProfile', 'Archive'];
+export const DATED_KINDS = ['WebMeals', 'WebWorkouts', 'WebProfile', 'Archive', 'CoachNotes'];
 export const KINDS = [...DATED_KINDS, 'FoodLibrary'];
 export const MAX_PAGE = 1000;
 export const MAX_WRITE = 100;
@@ -30,7 +30,7 @@ export function cleanForKind(kind, record, { strict = true } = {}) {
   try {
     if (kind === 'FoodLibrary') { const food = cleanFood(record); if (strict) validateFood(food); else if (!ID.test(String(food.id || ''))) throw Error('ID món không hợp lệ.'); return food; }
     const clean = cleanRecord(kind, record);
-    if (strict) { if (kind === 'Archive') validateArchive(clean); else validateRecord(kind, clean); }
+    if (strict || kind === 'CoachNotes') { if (kind === 'Archive') validateArchive(clean); else validateRecord(kind, clean); }
     if (!ID.test(String(clean.id || ''))) throw Error('ID bản ghi không hợp lệ.');
     if (!DATE.test(String(clean.date || ''))) throw Error('Ngày bản ghi không hợp lệ.');
     return clean;
@@ -84,15 +84,36 @@ export async function changesSince(db, owner, since, limit = 500) {
 // expected → the stored updated_at must equal it (fails the whole batch otherwise).
 // insertOnly → keep an existing row untouched (import, safe to retry).
 // newerOnly → insert, or replace only when the incoming updated_at is later (migration re-runs).
-export async function saveRecords(db, owner, kind, items, now = Date.now()) {
+export async function saveRecords(db, owner, kind, items, now = Date.now(), noteAuthor = null) {
   assertKind(kind);
+  const notes = kind === 'CoachNotes';
+  if (notes && !noteAuthor) throw new StoreError('Bạn không có quyền ghi nhận xét.', 403, 'forbidden');
   if (!Array.isArray(items) || !items.length || items.length > MAX_WRITE) throw new StoreError(`Mỗi lần lưu từ 1 đến ${MAX_WRITE} mục.`);
   const cleans = items.map(i => ({ ...i, clean: cleanForKind(kind, i?.record, { strict: !i?.insertOnly && !i?.newerOnly }) }));
-  if (new Set(cleans.map(c => c.clean.id)).size !== cleans.length) throw new StoreError('Trùng ID trong lần lưu.');
-  const stmts = [db.prepare("UPDATE counters SET value = value + 1 WHERE name = 'seq'")];
+  const ids = cleans.map(c => c.clean.id);
+  if (new Set(ids).size !== cleans.length) throw new StoreError('Trùng ID trong lần lưu.');
+  const stmts = [];
+  if (notes && !noteAuthor.admin) {
+    // Check assignment and every existing note before any row in the batch changes.
+    stmts.push(db.prepare(`INSERT INTO coach_note_guard (ok) SELECT
+      EXISTS (SELECT 1 FROM trainer_clients WHERE client_uid = ?1 AND trainer_uid = ?2)
+      AND NOT EXISTS (
+        SELECT 1 FROM json_each(?3) ids JOIN records r
+          ON r.owner_uid = ?1 AND r.kind = 'CoachNotes' AND r.id = ids.value
+        WHERE json_extract(r.body, '$.author_uid') IS NOT ?2
+      )`).bind(owner, noteAuthor.uid, JSON.stringify(ids)));
+    stmts.push(db.prepare('DELETE FROM coach_note_guard'));
+  }
+  stmts.push(db.prepare("UPDATE counters SET value = value + 1 WHERE name = 'seq'"));
   const seqExpr = "(SELECT value FROM counters WHERE name = 'seq')";
   const writeIndex = [];
   for (const { clean, expected, insertOnly, newerOnly } of cleans) {
+    if (notes) {
+      clean.author_uid = noteAuthor.uid;
+      clean.author_name = noteAuthor.name;
+      clean.created_at = clean.updated_at = new Date(now).toISOString();
+      clean.deleted = isDeleted(clean);
+    }
     const body = JSON.stringify(clean);
     if (body.length > MAX_RECORD) throw new StoreError('Bản ghi quá lớn.', 413);
     const date = kind === 'FoodLibrary' ? '' : clean.date, updated = String(clean.updated_at || ''), del = isDeleted(clean) ? 1 : 0;
@@ -100,23 +121,32 @@ export async function saveRecords(db, owner, kind, items, now = Date.now()) {
       stmts.push(db.prepare('INSERT INTO revision_guard (ok) SELECT coalesce((SELECT updated_at FROM records WHERE owner_uid = ?1 AND kind = ?2 AND id = ?3) = ?4, 0)').bind(owner, kind, clean.id, String(expected)));
     }
     // deleted_at keeps the first time a row was seen deleted; restoring a row clears it.
-    const update = 'ON CONFLICT (owner_uid, kind, id) DO UPDATE SET date = excluded.date, updated_at = excluded.updated_at, deleted = excluded.deleted, body = excluded.body, seq = excluded.seq, deleted_at = CASE WHEN excluded.deleted = 1 THEN coalesce(records.deleted_at, excluded.deleted_at) ELSE NULL END';
-    const conflict = insertOnly ? 'ON CONFLICT (owner_uid, kind, id) DO NOTHING' : newerOnly ? update + ' WHERE excluded.updated_at > records.updated_at' : update;
+    const revision = notes ? `CASE WHEN excluded.updated_at > records.updated_at THEN excluded.updated_at
+      ELSE strftime('%Y-%m-%dT%H:%M:%fZ', records.updated_at, '+0.001 seconds') END` : 'excluded.updated_at';
+    const updatedBody = notes ? `json_set(excluded.body, '$.author_uid', json_extract(records.body, '$.author_uid'),
+      '$.author_name', json_extract(records.body, '$.author_name'), '$.created_at', json_extract(records.body, '$.created_at'),
+      '$.updated_at', ${revision})` : 'excluded.body';
+    const update = `ON CONFLICT (owner_uid, kind, id) DO UPDATE SET date = excluded.date, updated_at = ${revision}, deleted = excluded.deleted, body = ${updatedBody}, seq = excluded.seq, deleted_at = CASE WHEN excluded.deleted = 1 THEN coalesce(records.deleted_at, excluded.deleted_at) ELSE NULL END`;
+    const conflict = insertOnly || (notes && newerOnly) ? 'ON CONFLICT (owner_uid, kind, id) DO NOTHING' : newerOnly ? update + ' WHERE excluded.updated_at > records.updated_at' : update;
+    const returning = notes ? ' RETURNING id, updated_at, body' : '';
     writeIndex.push(stmts.length);
-    stmts.push(db.prepare(`INSERT INTO records (owner_uid, kind, id, date, updated_at, deleted, body, seq, deleted_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ${seqExpr}, ?8) ${conflict}`).bind(owner, kind, clean.id, date, updated, del, body, del ? now : null));
+    stmts.push(db.prepare(`INSERT INTO records (owner_uid, kind, id, date, updated_at, deleted, body, seq, deleted_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ${seqExpr}, ?8) ${conflict}${returning}`).bind(owner, kind, clean.id, date, updated, del, body, del ? now : null));
   }
   stmts.push(db.prepare('DELETE FROM revision_guard'));
   let results;
   try { results = await db.batch(stmts); }
   catch (e) {
-    if (/CHECK constraint failed/i.test(String(e?.message || e?.cause?.message || ''))) throw new StoreError('Mục này đã được sửa trên thiết bị khác. Hãy làm mới rồi mở lại.', 409, 'conflict');
+    const error = `${e?.message || ''} ${e?.cause?.message || ''}`;
+    if (/CHECK constraint failed: coach_note_access/i.test(error)) throw new StoreError('Bạn chỉ được sửa nhận xét của mình cho khách hàng được phân công.', 403, 'forbidden');
+    if (/CHECK constraint failed/i.test(error)) throw new StoreError('Mục này đã được sửa trên thiết bị khác. Hãy làm mới rồi mở lại.', 409, 'conflict');
     throw e;
   }
-  const written = writeIndex.map(i => (results[i]?.meta?.changes ?? 0) > 0);
+  const written = writeIndex.map(i => notes ? Boolean(results[i]?.results?.length) : (results[i]?.meta?.changes ?? 0) > 0);
   return {
     saved: cleans.filter((_, i) => written[i]).map(c => c.clean.id),
     skipped: cleans.filter((_, i) => !written[i]).map(c => c.clean.id),
-    seq: await currentSeq(db)
+    seq: await currentSeq(db),
+    ...(notes ? { rows: writeIndex.flatMap(i => (results[i]?.results || []).map(parse)) } : {})
   };
 }
 
@@ -124,8 +154,40 @@ export async function registerUser(db, user) {
   await db.prepare('INSERT INTO users (uid, email, display_name, updated_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (uid) DO UPDATE SET email = excluded.email, display_name = excluded.display_name, updated_at = excluded.updated_at')
     .bind(user.uid, user.email || '', user.name || '', new Date().toISOString()).run();
 }
-export async function listUsers(db) {
-  const { results } = await db.prepare('SELECT uid, email, display_name, updated_at FROM users ORDER BY email LIMIT 1000').all();
+export async function userRole(db, uid) {
+  return (await db.prepare('SELECT role FROM users WHERE uid = ?1').bind(uid).first('role')) ?? 'client';
+}
+export async function listUsers(db, adminUid) {
+  const { results } = await db.prepare(`SELECT u.uid, u.email, u.display_name, u.updated_at,
+    CASE WHEN u.uid = ?1 THEN 'admin' ELSE u.role END AS role,
+    CASE WHEN u.uid = ?1 THEN '' ELSE coalesce(tc.trainer_uid, '') END AS trainer_uid
+    FROM users u LEFT JOIN trainer_clients tc ON tc.client_uid = u.uid ORDER BY u.email LIMIT 1000`).bind(adminUid).all();
+  return results;
+}
+export async function setUserRole(db, uid, role) {
+  const remove = role === 'trainer' ? 'client_uid' : 'trainer_uid';
+  const [result] = await db.batch([
+    db.prepare('UPDATE users SET role = ?1 WHERE uid = ?2').bind(role, uid),
+    db.prepare(`DELETE FROM trainer_clients WHERE ${remove} = ?1`).bind(uid)
+  ]);
+  if (!result.meta.changes) throw new StoreError('Không tìm thấy tài khoản.', 404);
+}
+export async function assignTrainer(db, clientUid, trainerUid, now) {
+  const result = await db.prepare(`INSERT INTO trainer_clients (client_uid, trainer_uid, created_at)
+    SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM users WHERE uid = ?1 AND role = 'client')
+    AND EXISTS (SELECT 1 FROM users WHERE uid = ?2 AND role = 'trainer')
+    ON CONFLICT (client_uid) DO UPDATE SET trainer_uid = excluded.trainer_uid, created_at = excluded.created_at`).bind(clientUid, trainerUid, now).run();
+  if (!result.meta.changes) throw new StoreError('Hãy chọn đúng tài khoản khách hàng và huấn luyện viên.', 403, 'forbidden');
+}
+export async function unassignTrainer(db, clientUid) {
+  await db.prepare('DELETE FROM trainer_clients WHERE client_uid = ?1').bind(clientUid).run();
+}
+export async function hasAssignedClient(db, trainerUid, clientUid) {
+  return Boolean(await db.prepare('SELECT 1 FROM trainer_clients WHERE client_uid = ?1 AND trainer_uid = ?2').bind(clientUid, trainerUid).first());
+}
+export async function listTrainerClients(db, trainerUid) {
+  const { results } = await db.prepare(`SELECT u.uid, u.email, u.display_name FROM trainer_clients tc
+    JOIN users u ON u.uid = tc.client_uid WHERE tc.trainer_uid = ?1 ORDER BY u.email, u.uid`).bind(trainerUid).all();
   return results;
 }
 

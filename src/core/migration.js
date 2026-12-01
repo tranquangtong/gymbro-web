@@ -15,7 +15,14 @@ const pick=(o,keys)=>Object.fromEntries(keys.filter(k=>o[k]!==undefined&&o[k]!==
 export function cleanRecord(table,r){
   if(table==='Archive')return {...pick(r,['id','date','type','title','created_at','updated_at','deleted']),payload:pick(r.payload||{},ARCHIVE_FIELDS[r.type]||[])};
   if(!SCHEMAS[table])throw Error('Loại bản ghi không hỗ trợ.');
-  return pick(r,[...SCHEMAS[table],...(EXTRAS[table]||[])]);
+  const clean=pick(r,[...SCHEMAS[table],...(EXTRAS[table]||[])]);
+  if(table==='CoachNotes'){
+    if(typeof clean.text==='string')clean.text=clean.text.trim();
+    clean.target_kind??='';
+    if(clean.target_kind==='')clean.target_id='';
+    else if(typeof clean.target_id==='string')clean.target_id=clean.target_id.trim();
+  }
+  return clean;
 }
 export function validateArchive(r){if(!r.id||!ARCHIVE_FIELDS[r.type]||typeof r.payload!=='object'||!r.date||!/^\d{4}-\d{2}-\d{2}$/.test(r.date))throw Error('Bản ghi tư liệu không hợp lệ.');return r;}
 function dateKey(v){const x=String(v||'').trim();if(/^\d{4}-\d{2}-\d{2}/.test(x))return x.slice(0,10);const m=x.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(m)return `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;throw Error('Không đọc được ngày: '+x);}
