@@ -1505,7 +1505,11 @@ body:has(.floating-log-actions):not(:has(.day-row .floating-log-actions)) .scrol
 
 /* Animated profile guide (reuses .demo-* classes and keyframes) */
 .onboarding-demo{margin:14px 0 6px}
+.onboarding-demo .demo-controls{flex-wrap:wrap}
 .onboarding-demo .demo-dot,.onboarding-demo .demo-control-btn{min-width:44px;min-height:44px}
+@media (prefers-reduced-motion:reduce){
+  .onboarding-demo .demo-actions{display:none}
+}
 .onb-mini-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .onb-mini-field{display:flex;flex-direction:column;gap:2px;padding:7px 9px;border:1px solid var(--line);border-radius:9px;background:var(--bg);min-width:0}
 .onb-mini-field.ok{background:var(--ok-tint);border-color:color-mix(in srgb,var(--ok) 35%,transparent)}

@@ -86,13 +86,14 @@ test('role capability and onboarding step resolution handle client, trainer, adm
 });
 
 test('renderRoleStep renders both role cards, default selection, trainer note, and logout',()=>{
-  const html=renderRoleStep({selectedRole:'trainer',esc,icon,button});
+  const html=renderRoleStep({selectedRole:'trainer',error:'<lỗi>',esc,icon,button});
   assert.match(html,/Học viên/);
   assert.match(html,/Huấn luyện viên/);
   assert.match(html,/Admin sẽ gán học viên cho bạn\./);
   assert.match(html,/data-action="onboard-select-role" data-role="trainer"/);
-  assert.match(html,/aria-checked="true" class="role-choice selected" data-action="onboard-select-role" data-role="trainer"/);
+  assert.match(html,/aria-pressed="true" class="role-choice selected" data-action="onboard-select-role" data-role="trainer"/);
   assert.match(html,/data-action="onboard-confirm-role"/);
+  assert.match(html,/role="alert">&lt;lỗi&gt;/);
   assert.match(html,/data-action="disconnect"/);
 });
 
@@ -160,6 +161,7 @@ test('createOnboardingDemoPlayer loops across scenes and stays static under redu
   }
   assert.deepEqual(seen,[1,2,3,4,1]);
   player.stop();
+  assert.ok(timers.every(t=>t.cleared));
 
   const reducedTimers=[];
   const reducedSeen=[];
