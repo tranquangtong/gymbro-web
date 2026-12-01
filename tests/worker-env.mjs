@@ -15,6 +15,10 @@ class Stmt {
   async run() { return this._run(); }
   _run() {
     if (/^\s*select/i.test(this.sql)) return { results: this.db.prepare(this.sql).all(...this.bindArgs()), meta: { changes: 0 } };
+    if (/\bRETURNING\b/i.test(this.sql)) {
+      const results = this.db.prepare(this.sql).all(...this.bindArgs()).map(r => ({ ...r }));
+      return { results, meta: { changes: results.length } };
+    }
     const r = this.db.prepare(this.sql).run(...this.bindArgs()); return { results: [], meta: { changes: Number(r.changes) } };
   }
 }

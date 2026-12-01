@@ -5,7 +5,7 @@
 // - subscribe() polls /v1/changes instead of realtime listeners.
 // - Meal photos are stored by the API for 7 days so every device sees them; a copy is cached
 //   on this device (IndexedDB) for fast, repeat viewing.
-import {SCHEMAS,emptyData,today,shiftDate,LocalRepository} from '../core/core.js';
+import {SCHEMAS,active,emptyData,today,shiftDate,uid,LocalRepository} from '../core/core.js';
 import {cleanRecord} from '../core/migration.js';
 import {DEFAULT_FOODS,cleanFood} from '../core/quick.js';
 import {assertSession} from './access.js';
@@ -18,10 +18,12 @@ import {runWhenIdle} from './idle.js';
 
 export const WINDOW_DAYS=120;
 export const POLL_MS=45000;
-const DATED=['WebMeals','WebWorkouts'],ALL=['WebProfile','Archive'],TABLES=[...Object.keys(SCHEMAS),'Archive'];
+const DATED=['WebMeals','WebWorkouts','CoachNotes'],ALL=['WebProfile','Archive'],TABLES=[...Object.keys(SCHEMAS),'Archive'];
 const clone=v=>structuredClone(v);
 const strip=r=>{const c={...r};delete c._revision;delete c._originalUpdatedAt;return c;};
 const scheduledPhotoOwners=new Set();
+const roles=new WeakMap();
+const forbidden=message=>Object.assign(Error(message),{code:'forbidden',status:403});
 
 export class CloudflareRepository{
   constructor(s,targetUid=null,{apiBase,windowDays=WINDOW_DAYS,fetchImpl=(...a)=>fetch(...a),timeoutMs=15000,writeTimeoutMs=20000,pollMs=POLL_MS}={}){
@@ -32,18 +34,30 @@ export class CloudflareRepository{
     this.backendName='Cloudflare';this._cache=null;this._loadTask=null;this.loadedFrom=null;this.seq=0;
     this.photos=new LocalRepository(globalThis.localStorage,'gymbro.cf.'+this.ownerUid);
     this.check();
-    this.title=this.ownerUid===this.uid?'Cloudflare · '+s.auth.currentUser.email:'Quản trị · dữ liệu UID '+this.ownerUid;
   }
-  check(){assertSession(this.s.sessionExpiresAt);if(this.s.auth.currentUser?.uid!==this.uid)throw Error('Tài khoản đã thay đổi. Đăng nhập lại trước khi ghi dữ liệu.');if(this.ownerUid!==this.uid&&!isAdmin(this.s.auth.currentUser))throw Error('Chỉ admin được mở dữ liệu người khác.');}
+  get role(){const user=this.s.auth.currentUser;return roles.get(user)??(isAdmin(user)?'admin':'client');}
+  get isTrainer(){return this.role==='trainer';}
+  get readOnly(){return this.ownerUid!==this.uid&&this.role!=='admin';}
+  get title(){return this.ownerUid===this.uid?'Cloudflare · '+this.s.auth.currentUser?.email:`${this.readOnly?'Khách hàng':'Quản trị'} · dữ liệu UID ${this.ownerUid}`;}
+  check(){assertSession(this.s.sessionExpiresAt);if(this.s.auth.currentUser?.uid!==this.uid)throw Error('Tài khoản đã thay đổi. Đăng nhập lại trước khi ghi dữ liệu.');}
+  assertWritable(kind){
+    this.check();
+    if(kind==='CoachNotes'){
+      if(this.role!=='admin'&&!(this.isTrainer&&this.readOnly))throw forbidden('Bạn không có quyền ghi nhận xét cho tài khoản này.');
+    }else if(this.readOnly)throw forbidden('Bạn chỉ có quyền xem nhật ký của khách hàng này.');
+  }
   async api(path,{method='GET',params={},body,timeoutMs=method==='GET'?this.timeoutMs:this.writeTimeoutMs}={}){
     this.check();
     const url=new URL(this.apiBase+path);for(const [k,v] of Object.entries(params))if(v!==undefined&&v!==null&&v!=='')url.searchParams.set(k,v);
-    if(this.ownerUid!==this.uid&&method==='GET')url.searchParams.set('owner',this.ownerUid);
+    const scoped=['/v1/records','/v1/changes','/v1/reconcile','/v1/photos'].includes(path)||path.startsWith('/v1/photos/');
+    if(scoped&&method==='POST')this.assertWritable(path==='/v1/records'?body?.kind:undefined);
+    const target=scoped&&this.ownerUid!==this.uid;
+    if(target&&method==='GET')url.searchParams.set('owner',this.ownerUid);
     const controller=new AbortController();
     return withTimeout(async()=>{
       let token;try{token=await this.s.auth.currentUser.getIdToken();}catch(e){if(TRANSIENT.includes(e.code))throw unavailable();throw e;}if(controller.signal.aborted)throw unavailable();
       let res;
-      try{res=await this.fetchImpl(url.toString(),{method,signal:controller.signal,headers:{authorization:'Bearer '+token,...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(this.ownerUid!==this.uid?{...body,owner:this.ownerUid}:body):undefined});}
+      try{res=await this.fetchImpl(url.toString(),{method,signal:controller.signal,headers:{authorization:'Bearer '+token,...(body?{'content-type':'application/json'}:{})},body:body?JSON.stringify(target?{...body,owner:this.ownerUid}:body):undefined});}
       catch{throw unavailable();}
       const data=await res.json().catch(()=>({}));
       if(!res.ok){const e=Error(data.error||`Máy chủ GymBro trả lỗi ${res.status}.`);e.code=data.code||String(res.status);e.status=res.status;throw e;}
@@ -55,9 +69,19 @@ export class CloudflareRepository{
     do{const r=await this.api('/v1/records',{params:{kind,from,to,cursor,limit:1000}});rows.push(...r.rows);seq=seq===null?r.seq:Math.min(seq,r.seq);cursor=r.next_cursor;}while(cursor);
     return {rows,seq};
   }
-  async registerOwner(){await this.api('/v1/me',{method:'POST',body:{}});}
-  async listUsers(){if(!isAdmin(this.s.auth.currentUser))throw Error('Chỉ admin được xem danh sách tài khoản.');return (await this.api('/v1/admin/users')).users;}
+  async registerOwner(){
+    const user=this.s.auth.currentUser;
+    const me=await this.api('/v1/me',{method:'POST',body:{}});
+    roles.set(user,me.role??(me.admin?'admin':'client'));
+    return me;
+  }
+  async listUsers(){return (await this.api('/v1/admin/users')).users;}
+  async setRole(uid,role){return this.api('/v1/admin/role',{method:'POST',body:{uid,role}});}
+  async assignTrainer(client_uid,trainer_uid){return this.api('/v1/admin/assign',{method:'POST',body:{client_uid,trainer_uid}});}
+  async unassignTrainer(client_uid){return this.api('/v1/admin/unassign',{method:'POST',body:{client_uid}});}
+  async listClients(){return (await this.api('/v1/trainer/clients')).clients;}
   async load({force=false}={}){
+    this.check();
     if(this._cache&&!force)return clone(this._cache);
     if(this._loadTask)return clone(await this._loadTask);
     this._loadTask=(async()=>{try{
@@ -68,7 +92,7 @@ export class CloudflareRepository{
     }finally{this._loadTask=null;}})();
     return clone(await this._loadTask);
   }
-  // Pages in meals/workouts older than the loaded window. Returns null when already covered.
+  // Pages in dated logs and notes older than the loaded window.
   async ensureRange(from){
     if(!/^\d{4}-\d{2}-\d{2}$/.test(from||''))return null;
     if(!this._cache)await this.load();
@@ -110,25 +134,38 @@ export class CloudflareRepository{
   }
   async write(kind,items){
     const r=await this.api('/v1/records',{method:'POST',body:{kind,items}});
+    if(kind==='CoachNotes')this.remember(kind,r.rows);
     return r;
   }
   async save(table,record,{insertOnly=false}={}){
+    this.assertWritable(table);
     const clean=cleanRecord(table,record),expected=record._originalUpdatedAt??record._revision;
     const r=await this.write(table,[{record:clean,expected:insertOnly?undefined:expected,insertOnly}]);
-    const inserted=r.saved.includes(clean.id);if(inserted)this.remember(table,[clean]);return inserted;
+    const inserted=r.saved.includes(clean.id);if(inserted&&table!=='CoachNotes')this.remember(table,[clean]);return inserted;
   }
   async saveMany(table,records){
+    this.assertWritable(table);
     if(!records.length||records.length>100)throw Error('Mỗi lần lưu từ 1 đến 100 mục.');
     const cleans=records.map(r=>cleanRecord(table,r));
     if(new Set(cleans.map(r=>r.id)).size!==cleans.length)throw Error('Trùng ID trong lần lưu.');
     await this.write(table,cleans.map((record,i)=>({record,expected:records[i]._originalUpdatedAt??records[i]._revision})));
-    this.remember(table,cleans);
+    if(table!=='CoachNotes')this.remember(table,cleans);
   }
+  async listNotes({from='',to=''}={}){return active((await this.page('CoachNotes',{from,to})).rows);}
+  async listNotesForDate(date){return this.listNotes({from:date,to:date});}
+  async saveNote(note){
+    if(!roles.has(this.s.auth.currentUser))await this.registerOwner();
+    this.assertWritable('CoachNotes');
+    const record=cleanRecord('CoachNotes',{...note,id:note.id||uid()});
+    const {rows}=await this.write('CoachNotes',[{record,expected:note._originalUpdatedAt??note._revision}]);
+    return rows[0];
+  }
+  async deleteNote(note){return this.saveNote({...note,deleted:true});}
   async loadFoods(){return (await this.page('FoodLibrary')).rows;}
   async seedFoods(){const now=new Date().toISOString();await this.write('FoodLibrary',DEFAULT_FOODS.map(f=>({record:cleanFood({...f,updated_at:now}),insertOnly:true})));return this.loadFoods();}
   async saveFood(food,{insertOnly=false}={}){const clean=cleanFood(food);await this.write('FoodLibrary',[{record:clean,expected:insertOnly?undefined:food._revision,insertOnly}]);}
   async savePhoto(photo){
-    this.check();validatePhoto(photo);
+    this.assertWritable();validatePhoto(photo);
     // The photo endpoint is immutable by ID: retrying after a lost response cannot duplicate it.
     const payload=clone(photo);
     for(let attempt=0;;attempt++){
@@ -143,6 +180,7 @@ export class CloudflareRepository{
   }
   async getPhoto(id){
     this.check();
+    if(this.readOnly)return validatePhoto(await this.api('/v1/photos/'+encodeURIComponent(id)));
     try{return await this.photos.getPhoto(id);}catch(e){if(e.code==='photo/expired')throw e;}
     const photo=validatePhoto(await this.api('/v1/photos/'+encodeURIComponent(id)));
     try{await this.photos.savePhoto(photo);}catch{}
@@ -158,6 +196,7 @@ export class CloudflareRepository{
   }
   // Photos taken before cloud sync existed only live in this device's cache: upload them once.
   async uploadLocalPhotos(){
+    this.assertWritable();
     if(this.ownerUid!==this.uid||this._uploading)return 0;this._uploading=true;
     try{
       const doneKey='gymbro.cf.uploaded.'+this.ownerUid;let done=[];try{done=JSON.parse(globalThis.localStorage?.getItem(doneKey)||'[]');}catch{}
@@ -171,18 +210,31 @@ export class CloudflareRepository{
     }finally{this._uploading=false;}
   }
   async importBundle(bundle,onProgress=()=>{}){
+    this.check();
+    if(TABLES.some(t=>t!=='CoachNotes'&&bundle.data[t]?.length))this.assertWritable();
     let inserted=0,skipped=0,done=0;const total=TABLES.reduce((n,t)=>n+(bundle.data[t]||[]).length,0);
-    for(const table of TABLES){const rows=(bundle.data[table]||[]).map(r=>cleanRecord(table,r));
+    for(const table of TABLES){const input=bundle.data[table]||[],eligible=this.copyableRows(table,input),ignored=input.length-eligible.length;
+      if(ignored){done+=ignored;skipped+=ignored;onProgress({done,total,inserted,skipped});}
+      const rows=eligible.map(r=>cleanRecord(table,r));
       for(let i=0;i<rows.length;i+=100){const r=await this.write(table,rows.slice(i,i+100).map(record=>({record,insertOnly:true})));inserted+=r.saved.length;skipped+=r.skipped.length;done+=Math.min(100,rows.length-i);onProgress({done,total,inserted,skipped});}}
     await this.load({force:true});return {inserted,skipped};
   }
-  // Migration helpers: copy rows keeping IDs; re-runs only replace rows with a later updated_at.
+  copyableRows(kind,rows){
+    if(kind!=='CoachNotes')return rows;
+    if(this.role!=='admin'&&!(this.isTrainer&&this.readOnly))return [];
+    return rows.filter(r=>r.author_uid===this.uid);
+  }
+  // Migration helpers: keep IDs and replace older records; notes only fill missing IDs.
   async copyRows(kind,rows,onChunk=()=>{}){
-    let saved=0,skipped=0;
-    for(let i=0;i<rows.length;i+=100){const r=await this.write(kind,rows.slice(i,i+100).map(record=>({record,newerOnly:true})));saved+=r.saved.length;skipped+=r.skipped.length;onChunk(Math.min(i+100,rows.length));}
+    this.check();
+    if(kind!=='CoachNotes')this.assertWritable(kind);
+    const eligible=this.copyableRows(kind,rows),ignored=rows.length-eligible.length;
+    let saved=0,skipped=ignored;
+    if(ignored)onChunk(ignored);
+    for(let i=0;i<eligible.length;i+=100){const r=await this.write(kind,eligible.slice(i,i+100).map(record=>({record,newerOnly:kind!=='CoachNotes',insertOnly:kind==='CoachNotes'})));saved+=r.saved.length;skipped+=r.skipped.length;onChunk(ignored+Math.min(i+100,eligible.length));}
     return {saved,skipped};
   }
   async reconcile(){return this.api('/v1/reconcile');}
-  async registerDirectory(user){if(!isAdmin(this.s.auth.currentUser))throw Error('Chỉ admin được ghi danh bạ tài khoản.');await this.api('/v1/admin/users',{method:'POST',body:{uid:user.uid,email:user.email||'',display_name:user.display_name||''}});}
+  async registerDirectory(user){await this.api('/v1/admin/users',{method:'POST',body:{uid:user.uid,email:user.email||'',display_name:user.display_name||''}});}
   async listIds(kind){return (await this.page(kind)).rows.map(r=>({id:r.id,updated_at:r.updated_at,deleted:r.deleted}));}
 }

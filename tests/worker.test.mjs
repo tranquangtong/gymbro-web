@@ -36,6 +36,127 @@ test('scopes data by UID; only the verified admin can act for another owner', as
   assert.deepEqual((await call(e, 'GET', '/v1/admin/users', { tok: admin })).body.users.map(u => u.uid), ['user-a']);
 });
 
+async function roleFixture() {
+  const e = env();
+  const actors = { admin: ADMIN, coach: 'coach@example.com', otherCoach: 'other@example.com', client: 'client@example.com', otherClient: 'other-client@example.com' };
+  const tokens = Object.fromEntries(await Promise.all(Object.entries(actors).map(async ([sub, email]) => [sub, await token({ sub, email, name: `Tên ${sub}` })])));
+  const run = (actor, method, path, body) => call(e, method, '/v1/' + path, { tok: tokens[actor], body });
+  const initial = {};
+  for (const actor of Object.keys(actors)) {
+    const res = await run(actor, 'POST', 'me');
+    assert.equal(res.status, 200);
+    initial[actor] = res.body;
+  }
+  const role = (uid, role) => run('admin', 'POST', 'admin/role', { uid, role });
+  const assign = (client_uid, trainer_uid) => run('admin', 'POST', 'admin/assign', { client_uid, trainer_uid });
+  return { e, run, initial, role, assign };
+}
+
+function assertForbidden(result) {
+  assert.equal(result.status, 403);
+  assert.equal(result.body.code, 'forbidden');
+}
+
+test('directory roles default to client and only admins can manage trainer assignments', async () => {
+  const { e, run, initial, role, assign } = await roleFixture();
+  assert.deepEqual(initial.client, { uid: 'client', email: 'client@example.com', admin: false, role: 'client' });
+  assert.deepEqual(initial.admin, { uid: 'admin', email: ADMIN, admin: true, role: 'admin' });
+  assert.equal(e.DB.db.prepare("SELECT role FROM users WHERE uid = 'admin'").get().role, 'client');
+  assert.equal((await run('admin', 'GET', 'admin/users')).body.users.find(u => u.uid === 'admin').role, 'admin');
+  assertForbidden(await role('client', 'admin'));
+  assertForbidden(await role('admin', 'trainer'));
+  assertForbidden(await assign('client', 'coach'));
+  assert.equal((await role('coach', 'trainer')).status, 200);
+  assert.equal((await run('coach', 'POST', 'me')).body.role, 'trainer');
+  assertForbidden(await assign('admin', 'coach'));
+  assertForbidden(await assign('coach', 'coach'));
+  assert.equal((await assign('client', 'coach')).status, 200);
+  const clients = () => run('coach', 'GET', 'trainer/clients');
+  assert.deepEqual((await clients()).body.clients, [{ uid: 'client', email: 'client@example.com', display_name: 'Tên client' }]);
+  assert.deepEqual((await run('admin', 'GET', 'trainer/clients')).body.clients, []);
+  assertForbidden(await run('client', 'GET', 'trainer/clients'));
+  const users = (await run('admin', 'GET', 'admin/users')).body.users;
+  assert.deepEqual(users.filter(u => ['client', 'coach'].includes(u.uid)).map(u => [u.uid, u.role, u.trainer_uid]), [['client', 'client', 'coach'], ['coach', 'trainer', '']]);
+
+  for (const actor of ['client', 'coach']) {
+    assertForbidden(await run(actor, 'GET', 'admin/users'));
+    for (const route of ['users', 'role', 'assign', 'unassign']) assertForbidden(await run(actor, 'POST', 'admin/' + route, {}));
+  }
+  assert.equal((await run('admin', 'POST', 'admin/unassign', { client_uid: 'client' })).status, 200);
+  assert.deepEqual((await clients()).body.clients, []);
+  assert.equal((await assign('client', 'coach')).status, 200);
+  assert.equal((await role('client', 'trainer')).status, 200);
+  assert.deepEqual((await clients()).body.clients, [], 'promotion clears the assignment as client');
+  assert.equal((await assign('otherClient', 'coach')).status, 200);
+  assert.equal((await role('coach', 'client')).status, 200);
+  assert.equal((await run('coach', 'POST', 'me')).body.role, 'client');
+  assertForbidden(await clients());
+  assert.equal((await run('admin', 'GET', 'admin/users')).body.users.find(u => u.uid === 'otherClient').trainer_uid, '');
+  assert.equal((await role('coach', 'trainer')).status, 200);
+  assert.deepEqual((await clients()).body.clients, [], 'old assignments do not come back after re-promotion');
+});
+
+test('trainers can read assigned client logs and photos; ordinary writes stay on their own account', async () => {
+  const { run, role, assign } = await roleFixture();
+  await role('coach', 'trainer');
+  await assign('client', 'coach');
+  const photo = { id: 'p1', meal_id: 'm1', data_url: 'data:image/jpeg;base64,AAAA', created_at: new Date(T * 1000).toISOString() };
+  const items = [{ record: meal('m1', '2026-10-30') }];
+  assert.equal((await run('client', 'POST', 'records', { kind: 'WebMeals', items })).status, 200);
+  assert.equal((await run('client', 'POST', 'photos', { photo })).status, 200);
+  for (const path of ['records?kind=WebMeals&', 'changes?since=0&', 'photos/p1?', 'reconcile?']) {
+    assert.equal((await run('coach', 'GET', path + 'owner=client')).status, 200);
+    assertForbidden(await run('coach', 'GET', path + 'owner=otherClient'));
+  }
+  for (const kind of ['WebMeals', 'WebWorkouts', 'WebProfile', 'Archive', 'FoodLibrary']) {
+    assertForbidden(await run('coach', 'POST', 'records', { owner: 'client', kind, items }));
+  }
+  assertForbidden(await run('coach', 'POST', 'photos', { owner: 'client', photo }));
+  assert.equal((await run('coach', 'POST', 'records', { kind: 'WebMeals', items })).status, 200);
+  assert.equal((await run('coach', 'POST', 'photos', { photo })).status, 200);
+  await role('otherCoach', 'trainer');
+  assert.equal((await assign('client', 'otherCoach')).status, 200);
+  assertForbidden(await run('coach', 'GET', 'records?kind=WebMeals&owner=client'));
+  assert.equal((await run('otherCoach', 'GET', 'records?kind=WebMeals&owner=client')).status, 200);
+});
+
+test('coach note writes stamp and preserve authors, enforce revisions and sync to the client', async () => {
+  const { run, role, assign } = await roleFixture();
+  await role('coach', 'trainer');
+  await role('otherCoach', 'trainer');
+  await assign('client', 'coach');
+  const draft = { id: 'note', date: '2099-01-03', text: '  Giữ nhịp tập.  ', target_kind: '', target_id: 'ignored', author_uid: 'spoof', author_name: 'spoof', created_at: 'spoof', updated_at: 'spoof', arbitrary: 'drop' };
+  const write = (actor, items, owner = 'client') => run(actor, 'POST', 'records', { owner, kind: 'CoachNotes', items });
+  assertForbidden(await write('client', [{ record: draft }]));
+  assertForbidden(await write('coach', [{ record: draft }], 'coach'));
+  assertForbidden(await write('coach', [{ record: draft }], 'otherClient'));
+  for (const invalid of [{ text: ' ' }, { text: 'a'.repeat(2001) }, { date: '2099-02-30' }, { target_kind: 'Archive' }, { target_kind: 'WebMeals', target_id: 1 }]) {
+    assert.equal((await write('coach', [{ record: { ...draft, ...invalid }, insertOnly: true }])).status, 400);
+  }
+  const created = await write('coach', [{ record: draft }]);
+  assert.equal(created.status, 200);
+  const [note] = created.body.rows;
+  assert.deepEqual(note, { id: 'note', date: '2099-01-03', text: 'Giữ nhịp tập.', target_kind: '', target_id: '', author_uid: 'coach', author_name: 'Tên coach', created_at: new Date(T * 1000).toISOString(), updated_at: note._revision, deleted: false, _revision: note._revision });
+  const changes = await run('client', 'GET', 'changes?since=0');
+  assert.deepEqual(changes.body.changes, [{ kind: 'CoachNotes', row: note }]);
+  assert.deepEqual((await run('client', 'GET', 'records?kind=CoachNotes')).body.rows, [note]);
+  const edited = await write('coach', [{ record: { ...draft, text: 'Mục tiêu mới', target_kind: 'WebWorkouts', target_id: 'w1' }, expected: note._revision }]);
+  assert.equal(edited.status, 200);
+  assert.notEqual(edited.body.rows[0]._revision, note._revision);
+  assert.equal((await write('coach', [{ record: draft, expected: note._revision }])).status, 409);
+
+  await assign('client', 'otherCoach');
+  assertForbidden(await write('otherCoach', [{ record: { ...draft, id: 'new' } }, { record: { ...draft, author_uid: 'coach', deleted: true } }]));
+  assert.deepEqual((await run('client', 'GET', 'records?kind=CoachNotes')).body.rows, edited.body.rows, 'rejected batches leave all notes intact');
+  assertForbidden(await write('coach', [{ record: draft }]));
+  const adminEdit = await write('admin', [{ record: { ...draft, text: 'Đã cập nhật', deleted: true } }]);
+  assert.equal(adminEdit.status, 200);
+  assert.equal(adminEdit.body.rows[0].author_uid, 'coach');
+  assert.equal(adminEdit.body.rows[0].author_name, 'Tên coach');
+  const last = (await run('client', 'GET', 'changes?since=' + edited.body.seq)).body.changes;
+  assert.equal(last[0].row.deleted, true);
+});
+
 test('date-range queries page by (date, id) with an opaque cursor', async () => {
   const e = env(), a = await token();
   const items = Array.from({ length: 7 }, (_, i) => ({ record: meal('m' + i, `2026-10-2${i}`) }));

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {nutrition,workoutSummary,shiftDate,latestProfile,validateRecord,LocalRepository,emptyData,serialize,SCHEMAS,exerciseKey,sameExercise} from '../src/core/core.js';
+import {cleanRecord,validateBundle} from '../src/core/migration.js';
 
 const base={id:'test-log',date:'2026-10-29',created_at:'2026-10-29T08:00:00Z',updated_at:'2026-10-29T08:00:00Z',deleted:false};
 const meal={...base,meal:'lunch',food:'Đậu hũ & rau',kcal:'',protein:'',carbs:'',fat:'',nutrition_source:'',skipped:false};
@@ -45,4 +46,16 @@ test('Local save is stable by ID; sample storage and personal storage stay separ
   const local=new LocalRepository(storage),demo=new LocalRepository(storage,'demo');
   await local.save('WebMeals',meal);await local.save('WebMeals',{...meal,food:'Trứng'});
   assert.equal((await local.load()).WebMeals.length,1);assert.equal((await local.load()).WebMeals[0].food,'Trứng');assert.deepEqual(await demo.load(),emptyData());
+});
+
+test('coach notes use the allowlist and legacy local data loads with an empty note table',async()=>{
+  const note={...base,date:'2099-02-05',text:'  Giữ nhịp  ',target_kind:'',target_id:'ignored',author_uid:'trainer',author_name:'HLV',private_field:'drop'};
+  const clean=cleanRecord('CoachNotes',note);
+  assert.equal(clean.text,'Giữ nhịp');
+  assert.equal(clean.target_id,'');
+  assert.equal(clean.private_field,undefined);
+  assert.deepEqual(validateBundle({app:'GymBro Web',version:2,data:{CoachNotes:[note]}}).data.CoachNotes,[clean]);
+  assert.throws(()=>validateRecord('CoachNotes',{...clean,target_kind:'WebMeals'}),/không hợp lệ/);
+  const storage={getItem:()=>JSON.stringify({WebMeals:[meal],WebWorkouts:[],WebProfile:[]})};
+  assert.deepEqual(await new LocalRepository(storage).load(),{WebMeals:[meal],WebWorkouts:[],WebProfile:[],CoachNotes:[]});
 });

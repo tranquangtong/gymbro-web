@@ -1428,3 +1428,47 @@ body:has(.floating-log-actions):not(:has(.day-row .floating-log-actions)) .scrol
 @media (prefers-reduced-motion:reduce){
   .scroll-top,.scroll-top:active{transform:none;transition:none}
 }
+
+/* Roles: trainer banner, admin role/assignment rows, trainer client list, and coach notes */
+.storage-banner.trainer-banner{background:var(--warn-bg);color:var(--warn-text)}
+.storage-banner-inner{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap}
+.storage-banner-inner>span{min-width:0;overflow-wrap:anywhere}
+.storage-banner-inner .button{flex-shrink:0}
+.storage-banner-error{margin-top:6px;color:var(--danger);font-weight:500}
+
+.admin-user-row{flex-wrap:wrap;align-items:flex-start;gap:10px 14px}
+.admin-user-row>.log-info{min-width:180px;flex:1 1 220px}
+.admin-user-controls{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 10px;max-width:100%}
+.admin-control{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);min-width:0}
+.admin-control select{min-height:44px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface);color:var(--ink);font-size:14px;max-width:220px}
+.role-badge.admin{align-self:center;background:var(--accent-tint);color:var(--accent);font-weight:600}
+
+.trainer-client-row{flex-wrap:wrap;gap:10px 12px}
+.trainer-client-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+.log-entry{border-bottom:1px solid var(--line)}
+.log-entry:last-child{border-bottom:0}
+.log-entry>.log-row{border-bottom:0}
+.log-note-btn{border-color:var(--line);color:var(--accent);flex-shrink:0}
+.log-notes{margin:0 0 12px 44px;display:flex;flex-direction:column;gap:8px}
+
+.coach-note-list{display:flex;flex-direction:column;gap:10px}
+.coach-note-item{padding:12px 14px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:12px;background:var(--bg);min-width:0}
+.coach-note-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.coach-note-meta{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;min-width:0;font-size:13px}
+.coach-note-meta strong{color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+.coach-note-date{color:var(--muted);font-size:12.5px}
+.coach-note-actions{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.coach-note-action{min-height:36px;padding:4px 6px;font-size:13.5px}
+.coach-note-action.danger{color:var(--danger)}
+.coach-note-text{margin:0;font-size:14.5px;line-height:1.55;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.cal-day-notes{margin-top:16px}
+.cal-day-notes .card{margin-bottom:0}
+
+@media (max-width:620px){
+  .storage-banner{padding:10px 16px}
+  .admin-user-controls{width:100%}
+  .admin-control{flex:1 1 140px}
+  .admin-control select{width:100%;max-width:none}
+  .log-notes{margin-left:0}
+}
