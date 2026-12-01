@@ -663,10 +663,10 @@ async function handleAdminChange(t){
   const repo=state.repo;
   if(state.busy||!state.connected||!isAdmin(repo?.s.auth.currentUser))return;
   const uidTarget=t.dataset.uid,value=t.value;
-  if(!uidTarget||uidTarget===repo.uid)return;
+  if(!uidTarget)return;
   let update,message;
   if(t.classList.contains('admin-role-select')){
-    if(typeof repo.setRole!=='function')return;
+    if(uidTarget===repo.uid||typeof repo.setRole!=='function')return;
     update=()=>repo.setRole(uidTarget,value);
     message='Đã cập nhật vai trò.';
   }else{
@@ -729,7 +729,7 @@ window.addEventListener('pageshow',e=>{if(e.persisted)resumeFirebase();});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){scheduleSaveDraft.flush();hiddenAt??=Date.now();resumeRetry.pause();liveSync.stop();}else resumeFirebase();});
 window.addEventListener('pagehide',()=>{scheduleSaveDraft.flush();hiddenAt??=Date.now();resumeRetry.pause();liveSync.stop();});
 
-function adminPage(){if(!isAdmin(state.repo?.s.auth.currentUser))return empty('Không có quyền','Chỉ quản trị viên được mở màn hình này.');const canManageRoles=typeof state.repo?.setRole==='function'&&typeof state.repo?.assignTrainer==='function';return heading('','Quản trị','Quản lý dữ liệu, vai trò và phân công huấn luyện viên.',button('Làm mới danh sách','admin-refresh','','refresh'))+card('Tài khoản',`${adminUsers.length} tài khoản đã tải`,button('Mở dữ liệu của mình','admin-owner','primary','history',`data-uid="${esc(state.repo.uid)}"`)+renderAdminUsersList({users:adminUsers,currentUid:state.repo.uid,canManageRoles,esc,button}))+`<div class="help-box">Sau khi mở tài khoản, dùng Nhật ký để xem/sửa/xóa log, Tư liệu để sửa báo cáo và giáo án. Xóa là xóa mềm. Admin có thể đổi vai trò Học viên / Huấn luyện viên và gán HLV cho từng học viên; quyền admin vẫn được máy chủ kiểm tra bằng email đã xác minh trong Firebase Auth.</div>`;}
+function adminPage(){if(!isAdmin(state.repo?.s.auth.currentUser))return empty('Không có quyền','Chỉ quản trị viên được mở màn hình này.');const canManageRoles=typeof state.repo?.setRole==='function'&&typeof state.repo?.assignTrainer==='function';return heading('','Quản trị','Quản lý dữ liệu, vai trò và phân công huấn luyện viên.',button('Làm mới danh sách','admin-refresh','','refresh'))+card('Tài khoản',`${adminUsers.length} tài khoản đã tải`,button('Mở dữ liệu của mình','admin-owner','primary','history',`data-uid="${esc(state.repo.uid)}"`)+renderAdminUsersList({users:adminUsers,currentUid:state.repo.uid,canManageRoles,esc,button}))+`<div class="help-box">Sau khi mở tài khoản, dùng Nhật ký để xem/sửa/xóa log, Tư liệu để sửa báo cáo và giáo án. Xóa là xóa mềm. Admin có thể đổi vai trò Học viên / Huấn luyện viên và gán HLV cho từng học viên (kể cả chính tài khoản admin); quyền admin vẫn được máy chủ kiểm tra bằng email đã xác minh trong Firebase Auth.</div>`;}
 function openArchiveEditor(r){if(!writable()||!isAdmin(state.repo?.s.auth.currentUser))return;editorContext={table:'Archive',original:r,id:r.id,created_at:r.created_at};$('#editor').innerHTML=`<div class="dialog-inner"><div class="dialog-header"><h2 id="dialog-title">Admin · Sửa tư liệu</h2><button data-action="close-editor" class="close-button" aria-label="Đóng">${icon('close')}</button></div><form id="entry-form">${field('Ngày','date','date',r.date,'','required')}${field('Tiêu đề','archive_title','text',r.title,'','required')}<label class="field">Nội dung JSON<textarea name="archive_payload" rows="14" required>${esc(JSON.stringify(r.payload,null,2))}</textarea></label><div class="form-error" id="entry-error" role="alert"></div><div class="form-actions"><button class="button primary" type="submit">Lưu thay đổi</button></div></form></div>`;$('#editor').showModal();}
 
 function initScrollTop(){
