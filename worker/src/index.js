@@ -83,7 +83,7 @@ export async function handle(request, env, { fetchImpl = fetch, now = Date.now()
     if (path === '/v1/admin/assign' && request.method === 'POST') {
       if (!user.admin) throw forbidden('Chỉ admin được phân công huấn luyện viên.');
       const body = await readJson(request), client = checkedUid(body.client_uid), trainer = checkedUid(body.trainer_uid);
-      if (client === user.uid || trainer === user.uid) throw forbidden('Tài khoản admin không tham gia phân công huấn luyện.');
+      if (trainer === user.uid) throw forbidden('Tài khoản admin không thể được phân công làm huấn luyện viên.');
       await assignTrainer(db, client, trainer, now);
       return json({ ok: true }, 200, headers);
     }

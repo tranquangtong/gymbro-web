@@ -64,11 +64,12 @@ test('directory roles default to client and only admins can manage trainer assig
   assert.equal(e.DB.db.prepare("SELECT role FROM users WHERE uid = 'admin'").get().role, 'client');
   assert.equal((await run('admin', 'GET', 'admin/users')).body.users.find(u => u.uid === 'admin').role, 'admin');
   assertForbidden(await role('client', 'admin'));
+  assertForbidden(await role('admin', 'client'));
   assertForbidden(await role('admin', 'trainer'));
   assertForbidden(await assign('client', 'coach'));
   assert.equal((await role('coach', 'trainer')).status, 200);
   assert.equal((await run('coach', 'POST', 'me')).body.role, 'trainer');
-  assertForbidden(await assign('admin', 'coach'));
+  assertForbidden(await assign('client', 'admin'));
   assertForbidden(await assign('coach', 'coach'));
   assert.equal((await assign('client', 'coach')).status, 200);
   const clients = () => run('coach', 'GET', 'trainer/clients');
@@ -94,6 +95,43 @@ test('directory roles default to client and only admins can manage trainer assig
   assert.equal((await run('admin', 'GET', 'admin/users')).body.users.find(u => u.uid === 'otherClient').trainer_uid, '');
   assert.equal((await role('coach', 'trainer')).status, 200);
   assert.deepEqual((await clients()).body.clients, [], 'old assignments do not come back after re-promotion');
+});
+
+test('the verified admin can be assigned to a trainer while retaining admin permissions', async () => {
+  const { e, run, role, assign } = await roleFixture();
+  assert.equal((await role('coach', 'trainer')).status, 200);
+  assert.equal((await assign('admin', 'coach')).status, 200);
+  const adminRow = async () => (await run('admin', 'GET', 'admin/users')).body.users.find(u => u.uid === 'admin');
+  assert.equal((await adminRow()).role, 'admin');
+  assert.equal((await adminRow()).trainer_uid, 'coach');
+  assert.equal((await run('admin', 'POST', 'me')).body.role, 'admin');
+  assert.equal(e.DB.db.prepare("SELECT role FROM users WHERE uid = 'admin'").get().role, 'client');
+  assert.deepEqual((await run('coach', 'GET', 'trainer/clients')).body.clients.map(u => u.uid), ['admin']);
+
+  const items = [{ record: meal('m1', '2026-10-30') }];
+  const photo = { id: 'p1', meal_id: 'm1', data_url: 'data:image/jpeg;base64,AAAA', created_at: new Date(T * 1000).toISOString() };
+  assert.equal((await run('admin', 'POST', 'records', { kind: 'WebMeals', items })).status, 200);
+  assert.equal((await run('admin', 'POST', 'photos', { photo })).status, 200);
+  const records = await run('coach', 'GET', 'records?kind=WebMeals&owner=admin');
+  assert.deepEqual(records.body.rows.map(r => r.id), ['m1']);
+  const changes = await run('coach', 'GET', 'changes?since=0&owner=admin');
+  assert.deepEqual(changes.body.changes.map(({ kind, row }) => [kind, row.id]), [['WebMeals', 'm1']]);
+  assert.equal((await run('coach', 'GET', 'photos/p1?owner=admin')).body.data_url, photo.data_url);
+  assert.equal((await run('coach', 'GET', 'reconcile?owner=admin')).body.WebMeals.count, 1);
+  assertForbidden(await run('coach', 'POST', 'records', { owner: 'admin', kind: 'WebMeals', items }));
+
+  const noteBody = { owner: 'admin', kind: 'CoachNotes', items: [{ record: { id: 'note', date: '2026-10-30', text: 'Giữ nhịp tập.' } }] };
+  const created = await run('coach', 'POST', 'records', noteBody);
+  assert.equal(created.status, 200);
+  assert.equal(created.body.rows[0].author_uid, 'coach');
+  assert.deepEqual((await run('admin', 'GET', 'changes?since=' + changes.body.seq)).body.changes,
+    [{ kind: 'CoachNotes', row: created.body.rows[0] }]);
+
+  assert.equal((await run('admin', 'POST', 'admin/unassign', { client_uid: 'admin' })).status, 200);
+  assert.equal((await adminRow()).trainer_uid, '');
+  assert.deepEqual((await run('coach', 'GET', 'trainer/clients')).body.clients, []);
+  assertForbidden(await run('coach', 'GET', 'records?kind=WebMeals&owner=admin'));
+  assertForbidden(await run('coach', 'POST', 'records', noteBody));
 });
 
 test('trainers can read assigned client logs and photos; ordinary writes stay on their own account', async () => {
