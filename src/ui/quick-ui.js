@@ -130,6 +130,7 @@ const CHAT_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 export function createQuickUI(env){
   const {getState,esc,fmt,icon,toast,writable,reload,render,saveMessage}=env,$=s=>document.querySelector(s);
   let ctx=null,estimate=null,library=[],drafts=new Map(),pendingPhotoDrafts=new Map(),busy=false,helpSeenInSession=false,demoPlayer=null;
+  const readOnly=()=>Boolean(getState().repo?.readOnly);
   const dialog=document.createElement('dialog');dialog.id='quick-dialog';dialog.setAttribute('aria-labelledby','quick-title');document.body.append(dialog);
   const prefersReducedMotion=()=>{try{return !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;}catch{return false;}};
   function stopDemo(){const p=demoPlayer;demoPlayer=null;p?.stop();}
@@ -139,6 +140,7 @@ export function createQuickUI(env){
   const field=(label,id,value='',type='text',extra='')=>`<label class="field">${label}<input id="${id}" type="${type}" value="${esc(value)}" ${extra}></label>`;
   const select=(label,id,values,value)=>`<label class="field">${label}<select id="${id}">${Object.entries(values).map(([k,v])=>`<option value="${esc(k)}" ${k===value?'selected':''}>${esc(v)}</option>`).join('')}</select></label>`;
   const frame=(title,body,subtitle='',compose=false)=>{
+    if(readOnly())return;
     stopDemo();
     const focused=document.activeElement,focusId=focused?.id,selection=typeof focused?.selectionStart==='number'?[focused.selectionStart,focused.selectionEnd]:null,scroll=$('#quick-dialog .quick-content')?.scrollTop||0;
     dialog.classList.toggle('compose-dialog',compose);
@@ -152,12 +154,12 @@ export function createQuickUI(env){
   function scopeGuard(expected){if(scope()!==expected)throw Error('Tài khoản hoặc chế độ đã thay đổi. Đóng và mở lại thao tác.');}
   const draftKey=(type,owner=scope())=>'gymbro.quick.'+owner+'.'+type;
   function syncComposeFields(){if(!ctx||ctx.view!=='compose')return;ctx.text=$('#quick-text')?.value??ctx.text;ctx.date=$('#quick-date')?.value||ctx.date;ctx.meal=$('#quick-meal')?.value||ctx.meal;for(const key of ['food','amount','unit','exercise','count','reps','kg','kind','duration','incline','speed'])ctx[key]=$('#compact-'+key)?.value??ctx[key];ctx.photoTarget=Number($('#photo-target')?.value??ctx.photoTarget??0);drafts.set(ctx.scope+ctx.type,ctx);}
-  function persistComposeDraft(){if(!ctx||ctx.view!=='compose')return;try{sessionStorage.setItem(draftKey(ctx.type,ctx.scope),JSON.stringify({text:ctx.text,date:ctx.date,meal:ctx.meal,method:ctx.method,food:ctx.food,amount:ctx.amount,unit:ctx.unit,exercise:ctx.exercise,count:ctx.count,reps:ctx.reps,kg:ctx.kg,kind:ctx.kind,duration:ctx.duration,incline:ctx.incline,speed:ctx.speed}));}catch{}}
+  function persistComposeDraft(){if(readOnly()||!ctx||ctx.view!=='compose')return;try{sessionStorage.setItem(draftKey(ctx.type,ctx.scope),JSON.stringify({text:ctx.text,date:ctx.date,meal:ctx.meal,method:ctx.method,food:ctx.food,amount:ctx.amount,unit:ctx.unit,exercise:ctx.exercise,count:ctx.count,reps:ctx.reps,kg:ctx.kg,kind:ctx.kind,duration:ctx.duration,incline:ctx.incline,speed:ctx.speed}));}catch{}}
   const schedulePersistCompose=debounce(persistComposeDraft,300);
   function rememberCompose(){schedulePersistCompose.cancel();syncComposeFields();persistComposeDraft();}
   function close(){if(busy)return;stopDemo();rememberCompose();schedulePersistEstimate.flush();dialog.close();}
   async function open(type,opts={}){
-    if(!writable())return;flushDrafts();const currentScope=scope();let draft={};try{draft=JSON.parse(sessionStorage.getItem(draftKey(type))||'{}');}catch{}
+    if(readOnly()||!writable())return;flushDrafts();const currentScope=scope();let draft={};try{draft=JSON.parse(sessionStorage.getItem(draftKey(type))||'{}');}catch{}
     ctx=drafts.get(currentScope+type)||{view:'compose',type,scope:currentScope,text:'',date:getState().date,meal:'lunch',photos:[],preview:null,amount:1,count:3,reps:12,kg:'',kind:'strength',duration:'',...draft,method:draft.method==='text'&&draft.text?.trim()?'text':'form'};
     const legacyText=opts.text??(ctx.method==='text'?ctx.text:'');
     ctx={...ctx,...opts,method:'form',view:'compose'};
@@ -229,7 +231,7 @@ export function createQuickUI(env){
   const requestKey=kind=>'gymbro.estimate.'+scope()+'.'+kind;
   function storeRequest(q){try{sessionStorage.setItem(requestKey(q.kind),JSON.stringify(q));}catch{throw Error('Không giữ được prompt trong phiên này. Giải phóng bộ nhớ trình duyệt rồi thử lại.');}}
   function persistEstimateDraft(){
-    if(!estimate?.q||estimate.scope!==scope())return;
+    if(readOnly()||!estimate?.q||estimate.scope!==scope())return;
     try{sessionStorage.setItem(requestKey(estimate.type)+'.result',JSON.stringify({request_id:estimate.q.request_id,text:estimate.text}));}catch{}
   }
   const schedulePersistEstimate=debounce(persistEstimateDraft,300);
@@ -299,7 +301,7 @@ export function createQuickUI(env){
     startDemo();
   }
   async function openEstimate(type,onlyId=null,opts={}){
-    if(!writable())return;rememberCompose();schedulePersistEstimate.flush();const s=getState(),rows=active(s.data[table(type)]).filter(r=>r.date===s.date&&(type==='meals'?needsMealEstimate(r):r.kind!=='rest')&&(!onlyId||r.id===onlyId));
+    if(readOnly()||!writable())return;rememberCompose();schedulePersistEstimate.flush();const s=getState(),rows=active(s.data[table(type)]).filter(r=>r.date===s.date&&(type==='meals'?needsMealEstimate(r):r.kind!=='rest')&&(!onlyId||r.id===onlyId));
     if(!rows.length){toast(type==='meals'?'Không có món cần ước tính: các món đã đủ kcal và P/C/F, hoặc ngày này chưa có món.':'Lưu nhật ký trước khi xuất prompt.');return;}
     if(type==='meals'&&!opts.skipHelp&&!helpSeenInSession&&shouldAutoShowHelp(readStorage())){markHelpSeen();return showEstimateHelp({from:'start',onlyId});}
     let old=null;try{old=JSON.parse(sessionStorage.getItem(requestKey(type))||'null');}catch{}
@@ -353,7 +355,11 @@ export function createQuickUI(env){
     try{const data=await repo.load();const records=parseEstimate(e.text,e.q,data[table(e.type)],scope());await repo.saveMany(table(e.type),records);schedulePersistEstimate.cancel();sessionStorage.removeItem(requestKey(e.type));sessionStorage.removeItem(requestKey(e.type)+'.result');e.q=null;e.result=null;dialog.close();await reload();render();toast('Đã cập nhật '+records.length+' mục.');}finally{busy=false;lock(false);}
   }
   async function showLibrary(){
-    if(!writable())return;rememberCompose();await foods();ctx={view:'library',scope:scope()};
+    if(readOnly()||!writable())return;
+    const repo=getState().repo;
+    rememberCompose();await foods();
+    if(getState().repo!==repo||readOnly())return;
+    ctx={view:'library',scope:scope()};
     frame('Món quen',`<p class="form-note">Số liệu cho một khẩu phần. Bạn có thể sửa theo nhãn đúng sản phẩm; những log cũ giữ nguyên.</p>${btn('Thêm món','new-food','primary')}${(library.length?library:DEFAULT_FOODS).map(f=>`<div class="library-row"><div><strong>${esc(f.name)}</strong><small>${esc(f.serving_label)}${f.serving_g?' · '+f.serving_g+' g':''} · ${f.source==='label'?'Theo nhãn / thông tin đã cung cấp':'Tham khảo'}</small><small>${fmt(f.kcal)} kcal · P ${fmt(f.protein,1)} · C ${fmt(f.carbs,1)} · F ${fmt(f.fat,1)}</small></div>${btn('Sửa','edit-food','',`data-id="${esc(f.id)}"`)}</div>`).join('')}<div class="page-tools">${btn('Lưu các món mẫu vào tài khoản','seed-foods')}${btn('Quay lại ghi ăn','back-meals')}</div>`);
   }
   function editFood(id){
@@ -362,7 +368,7 @@ export function createQuickUI(env){
   }
   async function saveFood(){scopeGuard(ctx.scope);const f={...ctx.food,name:$('#food-name').value.trim(),serving_label:$('#food-serving').value.trim(),aliases:$('#food-aliases').value.split(',').map(x=>x.trim()).filter(Boolean),source:$('#food-source').value,source_note:$('#food-note').value.trim(),updated_at:new Date().toISOString()};for(const k of ['kcal','protein','carbs','fat'])f[k]=$('#food-'+k).value===''?null:Number($('#food-'+k).value);f.serving_g=$('#food-grams').value===''?null:Number($('#food-grams').value);validateFood(f);await getState().repo.saveFood(f);toast('Đã lưu món vào thư viện.');await showLibrary();}
   async function showPhotos(id){
-    if(!writable())return;const s=getState(),r=s.data.WebMeals.find(r=>r.id===id&&!r.deleted);if(!r)throw Error('Không tìm thấy món ăn.');ctx={view:'photos',scope:scope(),record:r,photos:[],pendingPhotos:pendingPhotoDrafts.get(scope()+':'+id)||[]};frame('Ảnh · '+esc(r.food),'<p>Đang tải ảnh…</p>');const results=await Promise.allSettled((r.photo_ids||[]).map(id=>s.repo.getPhoto(id)));if(ctx?.view!=='photos'||ctx?.record?.id!==id)return;ctx.photos=results.filter(x=>x.status==='fulfilled').map(x=>x.value);const failed=results.find(x=>x.status==='rejected'&&!['photo/expired','photo/not-found'].includes(x.reason?.code));if(!failed)ctx.record={...ctx.record,photo_ids:ctx.photos.map(p=>p.id)};drawPhotos();if(failed)error(failed.reason);
+    if(readOnly()||!writable())return;const s=getState(),r=s.data.WebMeals.find(r=>r.id===id&&!r.deleted);if(!r)throw Error('Không tìm thấy món ăn.');ctx={view:'photos',scope:scope(),record:r,photos:[],pendingPhotos:pendingPhotoDrafts.get(scope()+':'+id)||[]};frame('Ảnh · '+esc(r.food),'<p>Đang tải ảnh…</p>');const results=await Promise.allSettled((r.photo_ids||[]).map(id=>s.repo.getPhoto(id)));if(ctx?.view!=='photos'||ctx?.record?.id!==id)return;ctx.photos=results.filter(x=>x.status==='fulfilled').map(x=>x.value);const failed=results.find(x=>x.status==='rejected'&&!['photo/expired','photo/not-found'].includes(x.reason?.code));if(!failed)ctx.record={...ctx.record,photo_ids:ctx.photos.map(p=>p.id)};drawPhotos();if(failed)error(failed.reason);
   }
   function drawPhotos(){frame('Ảnh · '+esc(ctx.record.food),`${!ctx.photos.length&&!ctx.pendingPhotos?.length?'<p class="form-note">Chưa có ảnh hoặc ảnh cũ đã hết hạn lưu 7 ngày.</p>':''}<div class="photo-strip large">${ctx.photos.map((p,i)=>`<figure><img src="${p.data_url}" alt="Ảnh ${i+1} của ${esc(ctx.record.food)}">${btn('Tải ảnh','download-entry-photo','',`data-index="${i}"`)}${btn('Bỏ ảnh','unlink-photo','',`data-index="${i}"`)}</figure>`).join('')}</div>${ctx.pendingPhotos?.length?`<section class="pending-photos"><p class="form-note">${ctx.pendingPhotos.length} ảnh đang chờ lưu lên máy chủ. Ảnh được giữ trong tab này; chưa tải lại trang.</p><div class="photo-strip">${ctx.pendingPhotos.map(p=>`<figure><img src="${p.data_url}" alt="Ảnh chờ tải lên"></figure>`).join('')}</div>${btn('Thử lại tải ảnh','retry-photos','primary')}${btn('Bỏ ảnh chờ','discard-pending-photos','text-button')}</section>`:''}<div class="photo-tools"><label class="button upload-label">${icon('plus')}Thêm ảnh<input class="sr-only" type="file" id="existing-photo" accept="image/*" multiple></label><label class="button upload-label">${icon('camera')}Chụp ảnh<input class="sr-only" type="file" id="existing-camera" accept="image/*" capture="environment"></label></div><p class="form-note">Ảnh chỉ giữ 7 ngày rồi tự xóa. Nhật ký và macro vẫn giữ nguyên. Tối đa 3 ảnh nén/món.</p>`);}
   async function flushExistingPhotos(target){
@@ -377,6 +383,7 @@ export function createQuickUI(env){
     try{await reload();render();}catch(e){toast('Đã lưu ảnh, nhưng chưa làm mới được nhật ký: '+e.message,true);}
   }
   async function addPhotos(files){
+    if(readOnly())return;
     const isExisting=ctx.view==='photos',target=ctx,expected=ctx.scope;rememberCompose();if(!files?.length)return;
     const existing=[...(ctx.photos||[]),...(ctx.pendingPhotos||[])];if(existing.length+files.length>3)throw Error('Tối đa 3 ảnh cho mỗi món.');busy=true;lock(true);
     try{const photos=await Promise.all([...files].map(file=>compressPhoto(file,isExisting?target.record.id:'pending')));scopeGuard(expected);if(ctx!==target)throw Error('Màn hình đã thay đổi. Thêm ảnh lại.');
@@ -451,23 +458,29 @@ export function createQuickUI(env){
     if(a==='start-estimate'){markHelpSeen();await openEstimate('meals',ctx?.onlyId||null,{skipHelp:true});if(ctx?.view==='estimate-help')close();return;}
     if(a==='entry-photos')return showPhotos(el.dataset.id);
   }
-  const trigger=el=>{if(busy)return;return Promise.resolve(action(el)).catch(error);};
+  const trigger=el=>{if(busy||readOnly())return;return Promise.resolve(action(el)).catch(error);};
   document.addEventListener('click',e=>{const el=e.target.closest('[data-quick]');if(el){e.preventDefault();trigger(el);}});
   dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
   function flushDrafts(){schedulePersistCompose.flush();schedulePersistEstimate.flush();}
+  function reset(){
+    stopDemo();schedulePersistCompose.cancel();schedulePersistEstimate.cancel();
+    ctx=null;estimate=null;library=[];
+    dialog.close();dialog.innerHTML='';
+  }
   dialog.addEventListener('close',()=>{stopDemo();flushDrafts();});
   globalThis.addEventListener?.('pagehide',flushDrafts);
   dialog.addEventListener('paste',e=>{
-    if(e.target.id!=='estimate-output'||ctx?.view!=='estimate'||busy)return;
+    if(readOnly()||e.target.id!=='estimate-output'||ctx?.view!=='estimate'||busy)return;
     const text=e.clipboardData?.getData('text/plain')||e.clipboardData?.getData('text')||'';if(!text.trim())return;
     e.preventDefault();Promise.resolve(pasteResult(text)).catch(error);
   });
   dialog.addEventListener('input',e=>{
+    if(readOnly())return;
     if(ctx?.view==='compose'){syncComposeFields();schedulePersistCompose();if(['compact-food','compact-exercise'].includes(e.target.id))renderNameSuggestions(e.target.id);if(e.target.id==='compact-food')syncUnits();if(!['photo-target'].includes(e.target.id)){ctx.preview=null;const preview=$('#quick-preview');if(preview)preview.innerHTML='';dialog.querySelector('[data-quick="save"]')?.remove();}}
     if(e.target.id==='estimate-output'){estimate.text=e.target.value;schedulePersistEstimate();estimate.result=null;dialog.querySelector('[data-quick="apply-estimate"]')?.remove();}
     if(e.target.id==='session-minutes'&&estimate?.q){estimate.sessionMinutes=e.target.value;estimate.q=null;estimate.result=null;drawEstimate();$('#session-minutes')?.focus();}
   });
-  dialog.addEventListener('change',e=>{if(e.target.id==='estimate-result-file'){const file=e.target.files?.[0];if(!file)return;if(file.size>200000)return error(Error('File kết quả tối đa 200 KB.'));const target=estimate;file.text().then(text=>{if(estimate!==target||ctx?.view!=='estimate')return;estimate.text=text;estimate.result=null;dialog.querySelector('[data-quick="apply-estimate"]')?.remove();$('#estimate-output').value=text;rememberEstimate();return parseOutput();}).catch(error);return;}if(['meal-photo','meal-camera','existing-photo','existing-camera'].includes(e.target.id)){const files=[...(e.target.files||[])];e.target.value='';addPhotos(files).catch(error);}if(e.target.id==='compact-exercise'&&ctx?.view==='compose'&&ctx.type==='workouts'){
+  dialog.addEventListener('change',e=>{if(readOnly())return;if(e.target.id==='estimate-result-file'){const file=e.target.files?.[0];if(!file)return;if(file.size>200000)return error(Error('File kết quả tối đa 200 KB.'));const target=estimate;file.text().then(text=>{if(estimate!==target||ctx?.view!=='estimate')return;estimate.text=text;estimate.result=null;dialog.querySelector('[data-quick="apply-estimate"]')?.remove();$('#estimate-output').value=text;rememberEstimate();return parseOutput();}).catch(error);return;}if(['meal-photo','meal-camera','existing-photo','existing-camera'].includes(e.target.id)){const files=[...(e.target.files||[])];e.target.value='';addPhotos(files).catch(error);}if(e.target.id==='compact-exercise'&&ctx?.view==='compose'&&ctx.type==='workouts'){
     rememberCompose();const key=exerciseKey(ctx.exercise),choice=exerciseChoices(getState().data.WebWorkouts,ctx.date).find(x=>x.key===key);
     if(choice){Object.assign(ctx,exerciseForm(choice),{preview:null,incline:'',speed:''});drawCompose();}else if(isWalking(ctx.exercise)){ctx.kind='cardio';ctx.preview=null;drawCompose();}
   }if(e.target.id==='compact-kind'){rememberCompose();drawCompose();}});
@@ -486,5 +499,5 @@ export function createQuickUI(env){
   }
   const cleanup=()=>{purgeMemoryPhotos();purgeLocalPhotoCache().catch(()=>{});};
   cleanup();setInterval(cleanup,60*1000);document.addEventListener('visibilitychange',()=>{if(document.hidden)flushDrafts();else cleanup();});
-  return {open,openEstimate,showLibrary,showPhotos,trigger};
+  return {open,openEstimate,showLibrary,showPhotos,trigger,reset};
 }

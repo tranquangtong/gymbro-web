@@ -89,6 +89,6 @@ export function renderAdminUsersList({users=[],currentUid='',canManageRoles=fals
         }
       }
     }
-    return `<div class="log-row admin-user-row"><div class="log-info"><strong>${esc(label)}</strong><small>UID: ${esc(u.uid)}</small></div><div class="admin-user-controls">${controls}${button('Mở dữ liệu','admin-owner','small','arrow',`type="button" data-uid="${esc(u.uid)}"`)}</div></div>`;
+    return `<div class="log-row admin-user-row"><div class="log-info"><strong>${esc(label)}</strong><small>UID: ${esc(u.uid)}</small></div><div class="admin-user-controls">${controls}${isSelf?'':button('Mở dữ liệu','admin-owner','small','arrow',`type="button" data-uid="${esc(u.uid)}"`)}</div></div>`;
   }).join('');
 }
