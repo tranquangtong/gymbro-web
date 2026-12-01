@@ -93,7 +93,7 @@ test('exerciseChoices memoizes per array reference and invalidates when rows cha
 test('History keeps the latest search through navigation and preserves the input on live renders',()=>{
   const app=readFileSync(new URL('../src/app.js',import.meta.url),'utf8');
   const section=(start,end)=>app.slice(app.indexOf(start),app.indexOf(end));
-  const state={search:''},results={innerHTML:''};
+  const state={search:'',repo:{uid:'user',ownerUid:'user'}},results={innerHTML:''};
   let route='history';
   const context={
     state,route:()=>route,$:selector=>{
@@ -102,6 +102,7 @@ test('History keeps the latest search through navigation and preserves the input
       return null;
     },
     debounce,historyResultsBody:()=>state.search,schedulePersist(){},renderChrome(){},accessStage:()=> 'ready',boot:{mark(){}},
+    clearOwnProfileSkip(){},stopOnboardingDemo(){},
     document:{body:{classList:{toggle(){}}}},
   };
   runInNewContext(section('function render({','function metric(')+section('let searchComposing=','const QUICK_INTENT=')+
