@@ -46,3 +46,17 @@ test('Only the verified administrator can target another user namespace',async()
   s.auth.currentUser.email='not-admin@example.test';
   await assert.rejects(()=>admin.save('WebMeals',meal),/admin/);
 });
+
+test('legacy Firebase exposes its role and never reads or writes coach notes',async()=>{
+  const {s,storage}=service(),repo=new FirebaseRepository(s);
+  assert.equal(repo.role,'client');
+  const note={id:'note',date:'2099-01-01',text:'Nhận xét',target_kind:'',target_id:''};
+  storage.set('users/owner/CoachNotes/note',note);
+  assert.deepEqual((await repo.load()).CoachNotes,[]);
+  await assert.rejects(()=>repo.save('CoachNotes',note),/không hỗ trợ/);
+  await assert.rejects(()=>repo.saveMany('CoachNotes',[note]),/không hỗ trợ/);
+  assert.deepEqual(await repo.importBundle({data:{WebMeals:[meal],CoachNotes:[{...note,id:'new'}]}}),{inserted:1,skipped:0});
+  assert.equal(storage.has('users/owner/CoachNotes/new'),false);
+  s.auth.currentUser={uid:'admin',email:'tongquangtran@gmail.com',emailVerified:true};
+  assert.equal(new FirebaseRepository(s).role,'admin');
+});

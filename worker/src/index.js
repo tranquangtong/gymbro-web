@@ -1,8 +1,12 @@
 // GymBro API on Cloudflare Workers + D1.
 // Every request (except /v1/health) carries a Firebase ID token. A user can
-// only touch their own rows; the verified admin may pass ?owner=<uid>.
+// access their own rows, or another owner's rows when their role permits it.
 import { verifyIdToken, AuthError } from './auth.js';
-import { StoreError, assertKind, listRecords, changesSince, saveRecords, registerUser, listUsers, reconcile, savePhoto, getPhoto, purgeExpiredPhotos, purgeDeletedRecords } from './store.js';
+import {
+  StoreError, listRecords, changesSince, saveRecords, registerUser, userRole, listUsers,
+  setUserRole, assignTrainer, unassignTrainer, hasAssignedClient, listTrainerClients,
+  reconcile, savePhoto, getPhoto, purgeExpiredPhotos, purgeDeletedRecords
+} from './store.js';
 
 const MAX_BODY = 512 * 1024;
 
@@ -28,12 +32,18 @@ async function readJson(request) {
   try { return JSON.parse(text || '{}'); } catch { throw new StoreError('JSON không hợp lệ.'); }
 }
 
-// Whose data this request acts on. Only the verified admin may name another UID.
-function ownerFor(user, requested) {
+function checkedUid(uid) {
+  if (typeof uid !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(uid)) throw new StoreError('UID không hợp lệ.');
+  return uid;
+}
+
+const forbidden = (message = 'Bạn không có quyền truy cập dữ liệu này.') => new StoreError(message, 403, 'forbidden');
+
+async function authorizedOwner(db, user, role, requested, action) {
   const owner = requested || user.uid;
-  if (owner !== user.uid && !user.admin) throw new StoreError('Chỉ admin được mở dữ liệu người khác.', 403, 'forbidden');
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(owner)) throw new StoreError('UID không hợp lệ.');
-  return owner;
+  if (user.admin || (owner === user.uid && action !== 'note')) return checkedUid(owner);
+  if (role === 'trainer' && action !== 'write' && owner !== user.uid && await hasAssignedClient(db, user.uid, checkedUid(owner))) return owner;
+  throw forbidden(action === 'note' ? 'Bạn không có quyền ghi nhận xét cho tài khoản này.' : undefined);
 }
 
 export async function handle(request, env, { fetchImpl = fetch, now = Date.now() } = {}) {
@@ -45,48 +55,74 @@ export async function handle(request, env, { fetchImpl = fetch, now = Date.now()
     const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
     const user = await verifyIdToken(token, { projectId: env.FIREBASE_PROJECT_ID, adminEmail: env.ADMIN_EMAIL, fetchImpl, now });
     const db = env.DB;
+    const storedRole = await userRole(db, user.uid);
+    const role = user.admin ? 'admin' : storedRole;
 
     if (path === '/v1/me' && request.method === 'POST') {
       await registerUser(db, user);
-      return json({ uid: user.uid, email: user.email, admin: user.admin }, 200, headers);
+      return json({ uid: user.uid, email: user.email, admin: user.admin, role }, 200, headers);
     }
     if (path === '/v1/admin/users' && request.method === 'GET') {
-      if (!user.admin) throw new StoreError('Chỉ admin được xem danh sách tài khoản.', 403, 'forbidden');
-      return json({ users: await listUsers(db) }, 200, headers);
+      if (!user.admin) throw forbidden('Chỉ admin được xem danh sách tài khoản.');
+      return json({ users: await listUsers(db, user.uid) }, 200, headers);
     }
     if (path === '/v1/admin/users' && request.method === 'POST') {
-      if (!user.admin) throw new StoreError('Chỉ admin được ghi danh bạ tài khoản.', 403, 'forbidden');
+      if (!user.admin) throw forbidden('Chỉ admin được ghi danh bạ tài khoản.');
       const body = await readJson(request);
-      if (!/^[A-Za-z0-9_-]{1,128}$/.test(String(body.uid || ''))) throw new StoreError('UID không hợp lệ.');
-      await registerUser(db, { uid: body.uid, email: String(body.email || '').slice(0, 320), name: String(body.display_name || '').slice(0, 200) });
+      await registerUser(db, { uid: checkedUid(body.uid), email: String(body.email || '').slice(0, 320), name: String(body.display_name || '').slice(0, 200) });
       return json({ ok: true }, 200, headers);
     }
+    if (path === '/v1/admin/role' && request.method === 'POST') {
+      if (!user.admin) throw forbidden('Chỉ admin được đổi vai trò tài khoản.');
+      const body = await readJson(request), uid = checkedUid(body.uid);
+      if (uid === user.uid || body.role === 'admin') throw forbidden('Vai trò admin được xác định từ tài khoản Google đã xác minh.');
+      if (!['client', 'trainer'].includes(body.role)) throw new StoreError('Vai trò không hợp lệ.');
+      await setUserRole(db, uid, body.role);
+      return json({ ok: true }, 200, headers);
+    }
+    if (path === '/v1/admin/assign' && request.method === 'POST') {
+      if (!user.admin) throw forbidden('Chỉ admin được phân công huấn luyện viên.');
+      const body = await readJson(request), client = checkedUid(body.client_uid), trainer = checkedUid(body.trainer_uid);
+      if (client === user.uid || trainer === user.uid) throw forbidden('Tài khoản admin không tham gia phân công huấn luyện.');
+      await assignTrainer(db, client, trainer, now);
+      return json({ ok: true }, 200, headers);
+    }
+    if (path === '/v1/admin/unassign' && request.method === 'POST') {
+      if (!user.admin) throw forbidden('Chỉ admin được hủy phân công huấn luyện viên.');
+      const body = await readJson(request);
+      await unassignTrainer(db, checkedUid(body.client_uid));
+      return json({ ok: true }, 200, headers);
+    }
+    if (path === '/v1/trainer/clients' && request.method === 'GET') {
+      if (role === 'client') throw forbidden('Chỉ huấn luyện viên được xem danh sách khách hàng.');
+      return json({ clients: user.admin ? [] : await listTrainerClients(db, user.uid) }, 200, headers);
+    }
     if (path === '/v1/records' && request.method === 'GET') {
-      const owner = ownerFor(user, q.get('owner'));
+      const owner = await authorizedOwner(db, user, role, q.get('owner'), 'read');
       return json(await listRecords(db, owner, { kind: q.get('kind'), from: q.get('from') || '', to: q.get('to') || '', cursor: q.get('cursor') || '', limit: q.get('limit') }), 200, headers);
     }
     if (path === '/v1/records' && request.method === 'POST') {
       const body = await readJson(request);
-      const owner = ownerFor(user, body.owner);
-      assertKind(body.kind);
-      return json(await saveRecords(db, owner, body.kind, body.items, now), 200, headers);
+      const note = body.kind === 'CoachNotes';
+      const owner = await authorizedOwner(db, user, role, body.owner, note ? 'note' : 'write');
+      return json(await saveRecords(db, owner, body.kind, body.items, now, note ? user : null), 200, headers);
     }
     if (path === '/v1/changes' && request.method === 'GET') {
-      const owner = ownerFor(user, q.get('owner'));
+      const owner = await authorizedOwner(db, user, role, q.get('owner'), 'read');
       return json(await changesSince(db, owner, q.get('since'), q.get('limit')), 200, headers);
     }
     if (path === '/v1/photos' && request.method === 'POST') {
       const body = await readJson(request);
-      const owner = ownerFor(user, body.owner);
+      const owner = await authorizedOwner(db, user, role, body.owner, 'write');
       return json(await savePhoto(db, owner, body.photo, now), 200, headers);
     }
     const photoPath = path.match(/^\/v1\/photos\/([^/]+)$/);
     if (photoPath && request.method === 'GET') {
-      const owner = ownerFor(user, q.get('owner'));
+      const owner = await authorizedOwner(db, user, role, q.get('owner'), 'read');
       return json(await getPhoto(db, owner, decodeURIComponent(photoPath[1]), now), 200, headers);
     }
     if (path === '/v1/reconcile' && request.method === 'GET') {
-      const owner = ownerFor(user, q.get('owner'));
+      const owner = await authorizedOwner(db, user, role, q.get('owner'), 'read');
       return json(await reconcile(db, owner), 200, headers);
     }
     return json({ error: 'Không có endpoint này.' }, 404, headers);
