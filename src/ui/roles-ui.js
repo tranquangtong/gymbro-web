@@ -83,10 +83,10 @@ export function renderAdminUsersList({users=[],currentUid='',canManageRoles=fals
         controls='<span class="chip role-badge admin">Admin</span>';
       }else{
         controls+=`<label class="admin-control"><span>Vai trò</span><select class="admin-role-select" data-uid="${esc(u.uid)}" aria-label="Vai trò của ${esc(label)}"><option value="client" ${!isTrainer?'selected':''}>Học viên</option><option value="trainer" ${isTrainer?'selected':''}>Huấn luyện viên</option></select></label>`;
-        if(!isTrainer){
-          const options=`<option value="">Chưa gán</option>`+trainers.map(t=>`<option value="${esc(t.uid)}" ${u.trainer_uid===t.uid?'selected':''}>${esc(t.email||t.display_name||t.uid)}</option>`).join('');
-          controls+=`<label class="admin-control"><span>Huấn luyện viên</span><select class="admin-trainer-select" data-uid="${esc(u.uid)}" aria-label="Huấn luyện viên của ${esc(label)}">${options}</select></label>`;
-        }
+      }
+      if(!isTrainer){
+        const options=`<option value="">Chưa gán</option>`+trainers.map(t=>`<option value="${esc(t.uid)}" ${u.trainer_uid===t.uid?'selected':''}>${esc(t.email||t.display_name||t.uid)}</option>`).join('');
+        controls+=`<label class="admin-control"><span>Huấn luyện viên</span><select class="admin-trainer-select" data-uid="${esc(u.uid)}" aria-label="Huấn luyện viên của ${esc(label)}">${options}</select></label>`;
       }
     }
     return `<div class="log-row admin-user-row"><div class="log-info"><strong>${esc(label)}</strong><small>UID: ${esc(u.uid)}</small></div><div class="admin-user-controls">${controls}${isSelf?'':button('Mở dữ liệu','admin-owner','small','arrow',`type="button" data-uid="${esc(u.uid)}"`)}</div></div>`;

@@ -74,15 +74,16 @@ test('Trainer sees add button and edit/delete controls only on own notes',()=>{
   assert.doesNotMatch(logHtml,/data-action="note-delete" data-id="n2"/);
 });
 
-test('Admin user list renders Admin badge without controls for self, role select for trainer, and role+trainer selects for client',()=>{
+test('Admin user list renders Admin badge with trainer select (no role select) for self, role select for trainer, and role+trainer selects for client',()=>{
   const users=[
-    {uid:'u-admin',email:'admin@example.com',role:'admin',trainer_uid:null},
+    {uid:'u-admin',email:'admin@example.com',role:'admin',trainer_uid:'u-coach'},
     {uid:'u-coach',email:'coach@example.com',role:'trainer',trainer_uid:null},
     {uid:'u-client',email:'client@example.com',role:'client',trainer_uid:'u-coach'},
   ];
   const html=renderAdminUsersList({users,currentUid:'u-admin',canManageRoles:true,esc,button});
   assert.match(html,/role-badge admin">Admin<\/span>/);
   assert.doesNotMatch(html,/admin-role-select" data-uid="u-admin"/);
+  assert.match(html,/admin-trainer-select" data-uid="u-admin"[^>]*><option value="">Chưa gán<\/option><option value="u-coach" selected>coach@example\.com<\/option><\/select>/);
   assert.match(html,/admin-role-select" data-uid="u-coach"/);
   assert.doesNotMatch(html,/admin-trainer-select" data-uid="u-coach"/);
   assert.match(html,/admin-role-select" data-uid="u-client"/);
