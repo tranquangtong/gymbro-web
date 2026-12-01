@@ -75,6 +75,12 @@ export class CloudflareRepository{
     roles.set(user,me.role??(me.admin?'admin':'client'));
     return me;
   }
+  async setOwnRole(role){
+    const user=this.s.auth.currentUser;
+    const result=await this.api('/v1/me/role',{method:'POST',body:{role}});
+    roles.set(user,result.role);
+    return result;
+  }
   async listUsers(){return (await this.api('/v1/admin/users')).users;}
   async setRole(uid,role){return this.api('/v1/admin/role',{method:'POST',body:{uid,role}});}
   async assignTrainer(client_uid,trainer_uid){return this.api('/v1/admin/assign',{method:'POST',body:{client_uid,trainer_uid}});}

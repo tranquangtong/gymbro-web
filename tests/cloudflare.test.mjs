@@ -53,6 +53,25 @@ test('admin reads another owner; ordinary users cannot', async () => {
   await assert.rejects(() => client.load(), { code: 'forbidden' });
 });
 
+test('setOwnRole updates the cached role immediately after a successful change', async () => {
+  const e = env(), repo = await repoFor(e);
+  const second = new CloudflareRepository(repo.s, null, { apiBase: 'https://api.test', fetchImpl: workerFetch(e) });
+  assert.equal(repo.role, 'client');
+  assert.equal(repo.isTrainer, false);
+
+  assert.deepEqual(await repo.setOwnRole('trainer'), { ok: true, role: 'trainer' });
+  assert.equal(repo.role, 'trainer');
+  assert.equal(repo.isTrainer, true);
+  assert.equal(second.role, 'trainer');
+  await assert.rejects(() => repo.setOwnRole('admin'), { status: 400 });
+  assert.equal(repo.role, 'trainer');
+
+  assert.deepEqual(await repo.setOwnRole('client'), { ok: true, role: 'client' });
+  assert.equal(repo.role, 'client');
+  assert.equal(repo.isTrainer, false);
+  assert.equal(second.role, 'client');
+});
+
 test('role methods and the read-only trainer repository use the assigned owner', async () => {
   const e = env(), admin = await repoFor(e, { sub: 'admin', email: ADMIN }), client = await repoFor(e, { sub: 'client' }), trainer = await repoFor(e, { sub: 'trainer', name: 'Huấn luyện viên' });
   assert.equal((await client.registerOwner()).role, 'client');
