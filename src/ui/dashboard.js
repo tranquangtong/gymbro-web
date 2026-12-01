@@ -42,9 +42,9 @@ export function dayEnergy(meals,workouts,date){
     const proteinKnown=food.filter(r=>valid(r.protein));
     return {date,protein:proteinKnown.length?proteinKnown.reduce((n,r)=>n+num(r.protein),0):null,proteinIncomplete:proteinKnown.length<food.length,proteinKnown:proteinKnown.length,intake:foodKnown.length?foodKnown.reduce((n,r)=>n+num(r.kcal),0):null,burned:trainingKnown.length?trainingKnown.reduce((n,r)=>n+num(r.kcal_burned_est),0):rest?0:null,intakeIncomplete:foodKnown.length<food.length,burnIncomplete:trainingKnown.length<training.length,intakeKnown:foodKnown.length,intakeCount:food.length,burnKnown:trainingKnown.length,burnCount:training.length,rest};
 }
-export function chooseDashboardDate(value,current=today()){
+export function chooseDashboardDate(value,current=today(),{allowFuture=false}={}){
   if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))throw Error('Ngày Dashboard không hợp lệ.');
-  const time=Date.parse(value+'T12:00:00Z');if(!Number.isFinite(time)||new Date(time).toISOString().slice(0,10)!==value||value>current)throw Error('Chọn ngày hợp lệ, không sau hôm nay.');
+  const time=Date.parse(value+'T12:00:00Z');if(!Number.isFinite(time)||new Date(time).toISOString().slice(0,10)!==value||(!allowFuture&&value>current))throw Error(allowFuture?'Chọn ngày hợp lệ.':'Chọn ngày hợp lệ, không sau hôm nay.');
   return value===current?null:value;
 }
 export function dashboardDay(data,date=today()){
@@ -88,7 +88,7 @@ export function energyHero(rows,profile={}){
   const total=groups.reduce((n,g)=>n+g.kcal,0),remaining=target===null?null:target-total;
   return {plates:groups,total,target,remaining,over:remaining!==null&&remaining<0,unknown:meals.filter(r=>!valid(r.kcal)).length,count:meals.length};
 }
-export function renderEnergyHero(h,{isToday=true}={}){
+export function renderEnergyHero(h,{isToday=true,readOnly=false}={}){
   const day=isToday?'hôm nay':'trong ngày',max=Math.max(h.total,h.target??0);
   const caption='Đã ăn '+day,big=h.total;
   const status=h.target===null?'none':h.over?'over':h.remaining===0?'reached':'under';
@@ -97,7 +97,7 @@ export function renderEnergyHero(h,{isToday=true}={}){
   const describe=`${caption}: ${format(big)} kcal. `+(h.plates.length?h.plates.map(p=>`${p.label} ${format(p.kcal)}`).join(', ')+' kcal.':'Chưa có món nào có kcal.')+(h.target!==null?` Mục tiêu ${format(h.target)} kcal.`:'');
   const bar=max>0?`<div class="barbell" role="img" aria-label="${escape(describe)}"><span class="barbell-bar"></span><span class="barbell-collar start"></span><div class="barbell-plates">${h.plates.map(p=>`<div class="plate meal-${p.key}" style="--kcal:${p.kcal}"></div>`).join('')}${empty?`<div class="plate empty" style="--kcal:${empty}"></div>`:''}</div><span class="barbell-collar end"></span>${h.target!==null&&h.target<max?`<span class="barbell-target" style="--target:${(h.target/max).toFixed(4)}" title="Mục tiêu ${format(h.target)} kcal"></span>`:''}</div><div class="plate-labels" aria-hidden="true">${h.plates.map(p=>`<div style="--kcal:${p.kcal}"><strong>${format(p.kcal)}</strong>${p.label}</div>`).join('')}${empty?`<div style="--kcal:${empty}"><strong>${format(empty)}</strong>còn trống</div>`:''}</div>`:'';
   const note=h.unknown?`<p class="form-note">${h.unknown} món chưa có kcal, chưa tính vào thanh.</p>`:!h.count?`<p class="form-note">Chưa ghi món nào ${day}.</p>`:'';
-  return `<section class="energy-hero" aria-label="Năng lượng ${day}"><p class="energy-caption">${caption}</p><p class="energy-big"><strong>${format(big)}</strong><span>kcal</span></p><p class="energy-sub ${status}">${sub}${h.target===null?' <button class="text-button" data-action="new-profile" data-targets="true">Đặt mục tiêu</button>':''}</p>${bar}${note}</section>`;
+  return `<section class="energy-hero" aria-label="Năng lượng ${day}"><p class="energy-caption">${caption}</p><p class="energy-big"><strong>${format(big)}</strong><span>kcal</span></p><p class="energy-sub ${status}">${sub}${h.target===null&&!readOnly?' <button class="text-button" data-action="new-profile" data-targets="true">Đặt mục tiêu</button>':''}</p>${bar}${note}</section>`;
 }
 export function energyFocusDate(days,current=today()){
   return days.some(d=>d.date===current)?current:days.at(-1)?.date||'';

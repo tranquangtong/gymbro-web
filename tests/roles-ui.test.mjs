@@ -1,0 +1,124 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {dateLabel} from '../src/core/core.js';
+import {chooseDashboardDate,energyHero,renderEnergyHero} from '../src/ui/dashboard.js';
+import {firebaseSettings} from '../src/ui/firebase-ui.js';
+import {
+  notesForDate,
+  notesForTarget,
+  upcomingNotes,
+  renderDayNotesCard,
+  renderUpcomingNotesCard,
+  renderLogNotes,
+  renderTrainerClientsCard,
+  renderAdminUsersList,
+} from '../src/ui/roles-ui.js';
+
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const button=(text,action,cls='',ico='',extra='')=>`<button class="button ${cls}" data-action="${action}" ${extra}>${text}</button>`;
+const card=(title,subtitle,body,tools='',cls='')=>`<section class="card ${cls}"><h2>${title}</h2><p>${subtitle}</p>${tools}${body}</section>`;
+
+test('chooseDashboardDate allows future dates only when allowFuture is true',()=>{
+  assert.throws(()=>chooseDashboardDate('2026-12-05','2026-12-01'));
+  assert.equal(chooseDashboardDate('2026-12-05','2026-12-01',{allowFuture:true}),'2026-12-05');
+  assert.equal(chooseDashboardDate('2026-12-01','2026-12-01',{allowFuture:true}),null);
+  assert.throws(()=>chooseDashboardDate('2026-02-30','2026-12-01',{allowFuture:true}));
+});
+
+test('renderEnergyHero hides target-setting button in readOnly mode',()=>{
+  const h=energyHero([],{});
+  assert.match(renderEnergyHero(h,{readOnly:false}),/data-action="new-profile"/);
+  assert.doesNotMatch(renderEnergyHero(h,{readOnly:true}),/data-action="new-profile"/);
+});
+
+test('CoachNotes filtering separates day-level, target-level, and upcoming notes and ignores deleted rows',()=>{
+  const notes=[
+    {id:'1',date:'2026-12-01',text:'Day note',target_kind:'',target_id:'',created_at:'2026-12-01T08:00:00Z',deleted:false},
+    {id:'2',date:'2026-12-01',text:'Meal note',target_kind:'WebMeals',target_id:'m1',created_at:'2026-12-01T09:00:00Z',deleted:false},
+    {id:'3',date:'2026-12-03',text:'Future later',target_kind:'',target_id:'',created_at:'2026-12-01T10:00:00Z',deleted:false},
+    {id:'4',date:'2026-12-02',text:'Future soon',target_kind:'',target_id:'',created_at:'2026-12-01T10:00:00Z',deleted:false},
+    {id:'5',date:'2026-12-02',text:'Deleted future',target_kind:'',target_id:'',created_at:'2026-12-01T10:00:00Z',deleted:true},
+  ];
+  assert.deepEqual(notesForDate(notes,'2026-12-01').map(n=>n.id),['1']);
+  assert.deepEqual(notesForTarget(notes,'WebMeals','m1').map(n=>n.id),['2']);
+  assert.deepEqual(upcomingNotes(notes,'2026-12-01').map(n=>n.id),['4','3']);
+});
+
+test('Client sees coach notes read-only with escaped text and no edit/delete/add controls',()=>{
+  const notes=[{id:'n1',date:'2026-12-02',text:'Tập <script>alert(1)</script> 3x10',author_uid:'coach-1',author_name:'<b>HLV A</b>',target_kind:'',target_id:'',deleted:false}];
+  const dayHtml=renderDayNotesCard({date:'2026-12-02',notes,canWrite:false,canEditNote:()=>false,esc,dateLabel,button,card});
+  assert.match(dayHtml,/&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.doesNotMatch(dayHtml,/<script>/);
+  assert.match(dayHtml,/&lt;b&gt;HLV A&lt;\/b&gt;/);
+  assert.doesNotMatch(dayHtml,/data-action="note-(open|edit|delete)"/);
+
+  assert.equal(renderDayNotesCard({date:'2026-12-02',notes:[],canWrite:false,canEditNote:()=>false,esc,dateLabel,button,card}),'');
+
+  const upcomingHtml=renderUpcomingNotesCard({notes,canEditNote:()=>false,esc,dateLabel,card});
+  assert.match(upcomingHtml,/Lịch HLV sắp tới/);
+  assert.doesNotMatch(upcomingHtml,/data-action="note-(edit|delete)"/);
+});
+
+test('Trainer sees add button and edit/delete controls only on own notes',()=>{
+  const own={id:'n1',date:'2026-12-01',text:'Own note',author_uid:'coach-1',author_name:'HLV A',target_kind:'WebWorkouts',target_id:'w1',deleted:false};
+  const other={id:'n2',date:'2026-12-01',text:'Other note',author_uid:'admin-1',author_name:'Admin',target_kind:'WebWorkouts',target_id:'w1',deleted:false};
+  const canEditNote=n=>n.author_uid==='coach-1';
+
+  const dayHtml=renderDayNotesCard({date:'2026-12-01',notes:[],canWrite:true,canEditNote,esc,dateLabel,button,card});
+  assert.match(dayHtml,/data-action="note-open"/);
+
+  const logHtml=renderLogNotes({notes:[own,other],canEditNote,esc,dateLabel});
+  assert.match(logHtml,/data-action="note-edit" data-id="n1"/);
+  assert.match(logHtml,/data-action="note-delete" data-id="n1"/);
+  assert.doesNotMatch(logHtml,/data-action="note-edit" data-id="n2"/);
+  assert.doesNotMatch(logHtml,/data-action="note-delete" data-id="n2"/);
+});
+
+test('Admin user list renders Admin badge without controls for self, role select for trainer, and role+trainer selects for client',()=>{
+  const users=[
+    {uid:'u-admin',email:'admin@example.com',role:'admin',trainer_uid:null},
+    {uid:'u-coach',email:'coach@example.com',role:'trainer',trainer_uid:null},
+    {uid:'u-client',email:'client@example.com',role:'client',trainer_uid:'u-coach'},
+  ];
+  const html=renderAdminUsersList({users,currentUid:'u-admin',canManageRoles:true,esc,button});
+  assert.match(html,/role-badge admin">Admin<\/span>/);
+  assert.doesNotMatch(html,/admin-role-select" data-uid="u-admin"/);
+  assert.match(html,/admin-role-select" data-uid="u-coach"/);
+  assert.doesNotMatch(html,/admin-trainer-select" data-uid="u-coach"/);
+  assert.match(html,/admin-role-select" data-uid="u-client"/);
+  assert.match(html,/admin-trainer-select" data-uid="u-client"/);
+  assert.match(html,/<option value="">Chưa gán<\/option>/);
+  assert.match(html,/<option value="u-coach" selected>coach@example\.com<\/option>/);
+  assert.equal((html.match(/data-action="admin-owner"/g)||[]).length,3);
+});
+
+test('Trainer clients card lists clients with Xem button and exit button for active client',()=>{
+  const html=renderTrainerClientsCard({
+    clients:[
+      {uid:'c1',email:'c1@example.com',display_name:'Client 1'},
+      {uid:'c2',email:'c2@example.com',display_name:''},
+    ],
+    currentOwnerUid:'c1',
+    esc,
+    card,
+    button,
+  });
+  assert.match(html,/Học viên của tôi/);
+  assert.match(html,/data-action="exit-client-view"/);
+  assert.match(html,/data-action="trainer-open-client"[^>]*data-uid="c2"/);
+});
+
+test('firebaseSettings hides edit/import controls in readOnly mode and renders trainer card',()=>{
+  const state={
+    connected:true,
+    localPending:2,
+    accountProfile:{},
+    repo:{title:'Khách hàng · dữ liệu UID c1',readOnly:true,s:{auth:{currentUser:{email:'coach@example.com',emailVerified:true}},sessionExpiresAt:Date.now()+86400000}},
+  };
+  const html=firebaseSettings({state,profile:{},fmt:v=>String(v??'—'),esc,card,button,heading:()=>'',trainerCard:'<section class="trainer-clients-card"></section>'});
+  assert.match(html,/trainer-clients-card/);
+  assert.match(html,/data-action="exit-client-view"/);
+  assert.doesNotMatch(html,/data-action="new-profile"/);
+  assert.doesNotMatch(html,/id="migration-file"/);
+  assert.doesNotMatch(html,/data-action="upload-local"/);
+});

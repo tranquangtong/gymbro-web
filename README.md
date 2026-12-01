@@ -55,9 +55,12 @@ Worker kiểm tra Firebase ID token, giới hạn quyền theo UID và lọc tr�
 
 Đường dẫn `.migration/` bị ignore. Chỉ commit code, Rules và fixture giả. Không đưa lịch sử, bản sao JSON cá nhân, service-account key hoặc token lên repo public. File `firebase.json` chỉ cấu hình triển khai Rules bằng CLI nếu muốn; không chuyển hosting khỏi GitHub Pages.
 
-## Quản trị viên
+## Quản trị viên và phân quyền (Admin / Huấn luyện viên / Học viên)
 
-`tongquangtran@gmail.com` có quyền admin khi email được Firebase Auth xác minh. Worker kiểm tra token Firebase Auth để xác định quyền admin. Admin mở màn hình Admin, làm mới danh sách tài khoản và chọn tài khoản để xem/sửa/xóa mềm log; Tư liệu hỗ trợ sửa nội dung báo cáo/giáo án dạng JSON. Banner luôn hiện UID đang quản lý. Nút quay về dữ liệu của mình tránh nhập nhầm tài khoản. Migrate/chuyển local bị chặn khi đang quản lý tài khoản khác.
+`tongquangtran@gmail.com` có quyền admin khi email được Firebase Auth xác minh. Worker kiểm tra token Firebase Auth để xác định quyền admin. Trong màn hình **Quản trị**, admin có thể đổi vai trò **Học viên / Huấn luyện viên**, gán HLV cho học viên, và mở dữ liệu từng tài khoản để xem/sửa/xóa mềm log hoặc sửa Tư liệu dạng JSON. Banner luôn hiện tài khoản đang mở.
+
+- **Huấn luyện viên (HLV)**: ghi nhật ký cá nhân như học viên. Trong **Thêm → Học viên của tôi**, HLV chọn **Xem** để mở nhật ký học viên ở chế độ chỉ xem (ẩn mọi nút thêm/sửa/xóa/nhập/tải ảnh/editor; không lưu snapshot hay bản nháp), và có thể thêm/sửa/xóa nhận xét của chính mình theo ngày (kể cả ngày tương lai để lên lịch tập) hoặc theo từng món ăn/bài tập.
+- **Học viên**: xem nhận xét của HLV ở chế độ chỉ đọc theo ngày (Hôm nay / Ăn uống / Tập luyện), dưới từng món/bài tập tương ứng, và mục **Lịch HLV sắp tới** trên Hôm nay cho các ghi chú có ngày sau hôm nay.
 
 Mỗi tài khoản đăng nhập tạo một mục danh bạ trong D1 chỉ chứa uid, email, display_name và updated_at. Người thường không list directory hoặc mở dữ liệu của người khác. Không cấp IAM Owner hoặc quyền Firebase Console bằng vai trò admin của ứng dụng.
 
