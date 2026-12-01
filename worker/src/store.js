@@ -160,7 +160,7 @@ export async function userRole(db, uid) {
 export async function listUsers(db, adminUid) {
   const { results } = await db.prepare(`SELECT u.uid, u.email, u.display_name, u.updated_at,
     CASE WHEN u.uid = ?1 THEN 'admin' ELSE u.role END AS role,
-    CASE WHEN u.uid = ?1 THEN '' ELSE coalesce(tc.trainer_uid, '') END AS trainer_uid
+    coalesce(tc.trainer_uid, '') AS trainer_uid
     FROM users u LEFT JOIN trainer_clients tc ON tc.client_uid = u.uid ORDER BY u.email LIMIT 1000`).bind(adminUid).all();
   return results;
 }
