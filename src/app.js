@@ -50,7 +50,12 @@ const phoneChart=matchMedia('(max-width:620px)');phoneChart.addEventListener?.('
 function dropCache(){state.cached=null;clearSnapshot(localStorage);}
 // Save the signed-in account's data shortly after it changes, for an instant next start.
 let persistTimer=null;
-function schedulePersist(){clearTimeout(persistTimer);persistTimer=setTimeout(()=>{const r=state.repo;if(state.mode==='firebase'&&state.connected&&state.initialized&&r&&r.ownerUid===r.uid&&!r.readOnly)writeSnapshot(localStorage,{uid:r.uid,sessionExpiresAt:r.s.sessionExpiresAt,data:state.data,user:accountUser()});},1500);}
+function schedulePersist(){
+  clearTimeout(persistTimer);
+  const repo=state.repo;
+  if(state.mode!=='firebase'||!state.connected||!state.initialized||!repo||repo.ownerUid!==repo.uid||repo.readOnly)return;
+  persistTimer=setTimeout(()=>{if(state.connected&&state.initialized&&state.repo===repo)writeSnapshot(localStorage,{uid:repo.uid,sessionExpiresAt:repo.s.sessionExpiresAt,data:state.data,user:accountUser()});},1500);
+}
 let expiryTimer=null;let toastTimer,editorContext=null,noteContext=null,localError='',authVersion=0,authWatch=null;let pendingImport=null;let adminUsers=[];let bannerHtml='';
 function toast(message,error=false){clearTimeout(toastTimer);$('#toast').className='toast'+(error?' error':'');$('#toast').textContent=message;toastTimer=setTimeout(()=>{$('#toast').textContent='';$('#toast').className='';},6500);}
 function route(){if(location.hash==='#admin'&&state.connected&&isAdmin(state.repo?.s.auth.currentUser))return 'admin';return nav.some(n=>n[0]===location.hash.slice(1))?location.hash.slice(1):'dashboard';}
@@ -121,7 +126,7 @@ function render({resetChart=false}={}){
   renderChrome();const stage=accessStage(state);document.body.classList.toggle('access-locked',['restoring','loading','login','error'].includes(stage));
   if(stage==='login'){$('#main').innerHTML=loginPage();return;}
   if(stage==='restoring'||stage==='loading'||stage==='error'){$('#main').innerHTML=`<section class="access-card"><h1>${stage==='error'?'Chưa kết nối được GymBro':stage==='restoring'?'Đang khôi phục đăng nhập…':'Đang tải dữ liệu '+backendName()+'…'}</h1><p>${state.connectionError?esc(state.connectionError):'Vui lòng chờ một chút.'}</p>${stage!=='restoring'?button('Kết nối lại','retry-connect','primary','cloud')+button('Đăng xuất','disconnect','','close'):''}</section>`;return;}
-  if(stage==='profile'&&route()!=='settings'&&!isReadOnly()){$('#main').innerHTML=profileGate();return;}
+  if(stage==='profile'&&!['settings','admin'].includes(route())&&!isReadOnly()&&!active(state.data.CoachNotes||[]).length){$('#main').innerHTML=profileGate();return;}
   boot.mark(stage==='cached'?'cached':'ready');
   if(route()==='settings'&&state.connected&&isTrainer()&&typeof state.repo?.listClients==='function'&&!state.trainerClientsLoaded&&!state.trainerClientsLoading)void loadTrainerClients();
   if(route()==='admin'&&state.connected&&isAdmin(state.repo?.s.auth.currentUser)&&!state.adminLoaded)void loadAdminUsers();
@@ -239,7 +244,13 @@ function expireSession(){
   dropCache();
   if(state.mode==='firebase'&&!state.connected){const retrying=!!state.retrySession;resumeRetry.reset();state.retrySession=null;state.authRestoring=false;if(retrying){state.connectionError='Phiên đăng nhập đã hết hạn. Hãy đăng nhập Google lại.';logoutFirebase().catch(()=>{});}render();return;}
   saveDraft();liveSync.stop();resumeRetry.reset();state.retrySession=null;clearTimeout(expiryTimer);++authVersion;state.connected=false;state.initialized=false;state.authRestoring=false;state.repo=null;state.data=emptyData();state.accountProfile={};state.localPending=0;state.connectionError='Phiên đăng nhập đã hết hạn. Hãy đăng nhập Google lại.';
-  document.querySelectorAll('dialog[open]').forEach(d=>d.close());render();logoutFirebase().catch(()=>{});
+  clearOwnerDialogs();render();logoutFirebase().catch(()=>{});
+}
+function clearOwnerDialogs(){
+  scheduleSaveDraft.cancel();
+  editorContext=null;noteContext=null;pendingImport=null;
+  for(const id of ['#editor','#note-dialog','#confirm-dialog']){const dialog=$(id);dialog?.close();if(dialog)dialog.innerHTML='';}
+  quickInstance?.reset();
 }
 function writable({profile=false,allowReadOnly=false}={}){
   if(state.connected&&!sessionValid(state.repo?.s.sessionExpiresAt)){expireSession();return false;}
@@ -307,7 +318,7 @@ function keepForRetry(service,e){
 }
 async function activateFirebase(service){
   const previousVersion=authVersion;try{await verifySession(service);}catch(e){if(keepForRetry(service,e)){state.authRestoring=false;state.connectionError=firebaseError(e);resumeRetry.failed();render();}throw e;}if(previousVersion!==authVersion||state.mode!=='firebase')return;state.retrySession=null;
-  liveSync.stop();adminUsers=[];state.adminLoaded=false;state.trainerClients=[];state.trainerClientsLoaded=false;state.trainerClientsLoading=false;state.viewingClient=null;const generation=++authVersion;
+  liveSync.stop();clearOwnerDialogs();adminUsers=[];state.adminLoaded=false;state.trainerClients=[];state.trainerClientsLoaded=false;state.trainerClientsLoading=false;state.viewingClient=null;const generation=++authVersion;
   state.mode='firebase';state.repo=createRepository(service);const repo=state.repo;
   state.connected=true;state.authRestoring=false;state.initialized=false;state.connectionError='';if(state.cached?.uid!==repo.uid){dropCache();state.data=emptyData();}localError='';remember();render();
   try{
@@ -326,11 +337,10 @@ async function loadTrainerClients({force=false}={}){
     const list=await repo.listClients();
     if(state.repo!==repo)return;
     state.trainerClients=Array.isArray(list)?list:[];
-    state.trainerClientsLoaded=true;
   }catch(e){
     if(state.repo===repo)toast(firebaseError(e),true);
   }finally{
-    if(state.repo===repo){state.trainerClientsLoading=false;if(route()==='settings')render();}
+    if(state.repo===repo){state.trainerClientsLoading=false;state.trainerClientsLoaded=true;if(route()==='settings')render();}
   }
 }
 async function loadAdminUsers(){
@@ -343,15 +353,16 @@ async function loadAdminUsers(){
     adminUsers=Array.isArray(list)?list:[];
     if(route()==='admin')render();
   }catch(e){
-    state.adminLoaded=false;
     if(state.repo===repo)toast(firebaseError(e),true);
   }
 }
 async function switchToOwnRepo(){
   if(!state.connected||!state.repo)return;
-  const repo=createRepository(state.repo.s);
+  const previous=state.repo,repo=createRepository(previous.s);
   const data=await repo.load();
-  state.repo=repo;state.data=data;state.accountProfile=latestProfile(data.WebProfile);state.viewingClient=null;
+  if(state.repo!==previous)return;
+  clearOwnerDialogs();
+  state.repo=repo;state.data=data;state.accountProfile=latestProfile(data.WebProfile);state.viewingClient=null;state.trainerClientsLoading=false;
   state.connectionError='';state.initialized=true;state.dashboardDate=null;state.date=today();state.calDay=null;
   liveSync.start(repo);render();void refreshLocalPending({defer:true});toast('Đã quay về dữ liệu của bạn.');
 }
@@ -363,6 +374,7 @@ function noteTargetLabel(kind,id){
 }
 function openNoteDialog({note=null,date=state.date||today(),target_kind='',target_id=''}={}){
   if(!canWriteNotes())return toast('Bạn không có quyền ghi nhận xét.',true);
+  if(note&&!canEditNote(note))return;
   if(!writable({profile:true,allowReadOnly:true}))return;
   const d=$('#note-dialog');if(!d)return;
   const isEdit=Boolean(note);
@@ -370,7 +382,7 @@ function openNoteDialog({note=null,date=state.date||today(),target_kind='',targe
   const targetId=isEdit?(note.target_id||''):target_id;
   const noteDate=isEdit?note.date:(date||today());
   const targetName=noteTargetLabel(kind,targetId);
-  noteContext={note,target_kind:kind,target_id:targetId};
+  noteContext={repo:state.repo,note,target_kind:kind,target_id:targetId};
   const dateField=kind
     ?`<input type="hidden" name="date" value="${esc(noteDate)}"><p class="form-note">Mục: <strong>${esc(targetName)}</strong> · ${esc(dateLabel(noteDate))}</p>`
     :field('Ngày nhận xét (có thể chọn ngày tương lai)','date','date',noteDate,'','required');
@@ -381,18 +393,20 @@ function openNoteDialog({note=null,date=state.date||today(),target_kind='',targe
 function closeNoteDialog(){if(state.busy)return;$('#note-dialog')?.close();noteContext=null;}
 async function submitNote(e){
   e.preventDefault();if(state.busy||!noteContext)return;
-  if(!canWriteNotes()||!writable({profile:true,allowReadOnly:true}))return;
+  const {repo,note,target_kind,target_id}=noteContext;
+  if(state.repo!==repo||!canWriteNotes()||(note&&!canEditNote(note))||!writable({profile:true,allowReadOnly:true}))return;
   const f=$('#note-form'),errEl=$('#note-error');if(errEl)errEl.textContent='';
   const date=f.elements.date.value.trim(),text=f.elements.text.value.trim();
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){if(errEl)errEl.textContent='Chọn ngày hợp lệ.';return;}
   if(!text||text.length>2000){if(errEl)errEl.textContent='Nội dung nhận xét phải có từ 1 đến 2.000 ký tự.';return;}
-  const payload={...(noteContext.note||{}),date,text,target_kind:noteContext.target_kind,target_id:noteContext.target_id};
+  const payload={...note,date,text,target_kind,target_id};
   state.busy=true;
   $('#note-dialog').querySelectorAll('button,input,textarea').forEach(el=>el.disabled=true);
   try{
-    await state.repo.saveNote(payload);
-    $('#note-dialog').close();const wasEdit=Boolean(noteContext.note);noteContext=null;
-    await load();render();toast(wasEdit?'Đã cập nhật nhận xét.':'Đã lưu nhận xét.');
+    await repo.saveNote(payload);
+    if(state.repo!==repo)return;
+    $('#note-dialog').close();noteContext=null;
+    await load();render();toast(note?'Đã cập nhật nhận xét.':'Đã lưu nhận xét.');
   }catch(err){
     if(errEl)errEl.textContent=firebaseError(err);
   }finally{
@@ -404,8 +418,11 @@ function deleteCoachNote(id){
   if(!canWriteNotes())return;
   const note=active(state.data.CoachNotes||[]).find(n=>n.id===id);
   if(!note||!canEditNote(note))return toast('Chỉ được xóa nhận xét do bạn viết.',true);
+  const repo=state.repo;
   ask('Xóa nhận xét này?','Nhận xét sẽ bị ẩn khỏi nhật ký của học viên.','Xóa nhận xét',async()=>{
-    await state.repo.deleteNote(note);
+    if(state.repo!==repo||!canEditNote(note)||!writable({profile:true,allowReadOnly:true}))return;
+    await repo.deleteNote(note);
+    if(state.repo!==repo)return;
     await load();render();toast('Đã xóa nhận xét.');
   },true);
 }
@@ -422,7 +439,7 @@ async function restoreFirebaseOnce(){
     if(!service.auth.currentUser&&state.cached){dropCache();state.data=emptyData();state.accountProfile={};}
     authWatch=service.authSDK.onAuthStateChanged(service.auth,user=>{
       if(state.mode!=='firebase')return;
-      if(!user){dropCache();resumeRetry.reset();state.retrySession=null;liveSync.stop();++authVersion;state.connected=false;state.initialized=false;state.repo=null;state.data=emptyData();state.accountProfile={};clearTimeout(expiryTimer);state.localPending=0;render();}
+      if(!user){dropCache();resumeRetry.reset();state.retrySession=null;liveSync.stop();clearOwnerDialogs();++authVersion;state.connected=false;state.initialized=false;state.repo=null;state.data=emptyData();state.accountProfile={};clearTimeout(expiryTimer);state.localPending=0;render();}
       else if(state.repo?.uid!==user.uid){activateFirebase(service).catch(e=>{if(e.code==='auth/session-expired')expireSession();else{state.connectionError=e.message;render();toast(e.message,true);}});}
     });
     if(service.auth.currentUser&&state.mode==='firebase'&&state.repo?.uid!==service.auth.currentUser.uid)await activateFirebase(service);
@@ -430,7 +447,20 @@ async function restoreFirebaseOnce(){
   }catch(e){if(generation!==authVersion&&state.repo?.s!==service)return;state.authRestoring=false;if(state.mode==='firebase'){
     keepForRetry(service,e);state.connectionError=firebaseError(e);if(state.retrySession||state.cached)resumeRetry.failed();render();}}
 }
-async function selectImport(file){if(isReadOnly())return;pendingImport=null;const target=$('#migration-preview');if(!file||!target)return;try{if(file.size>15000000)throw Error('File quá lớn, tối đa 15 MB.');pendingImport=validateBundle(JSON.parse(await file.text()));const totals=Object.entries(pendingImport.data).map(([t,rows])=>`${t}: ${rows.length}`).join(' · ');target.innerHTML=`<div class="help-box">${esc(totals)}<br>Chỉ nhập vào tài khoản ${esc(state.repo?.s.auth.currentUser?.email||'')}.</div><br>${button('Nhập dữ liệu vào '+backendName(),'import-bundle','primary','cloud')}<p id="import-progress" class="form-note"></p>`;}catch(e){target.textContent=e.message;}}
+async function selectImport(file){
+  if(isReadOnly())return;
+  pendingImport=null;
+  const repo=state.repo,target=$('#migration-preview');
+  if(!file||!target)return;
+  try{
+    if(file.size>15000000)throw Error('File quá lớn, tối đa 15 MB.');
+    const text=await file.text();
+    if(state.repo!==repo||isReadOnly()||!target.isConnected)return;
+    pendingImport=validateBundle(JSON.parse(text));
+    const totals=Object.entries(pendingImport.data).map(([t,rows])=>`${t}: ${rows.length}`).join(' · ');
+    target.innerHTML=`<div class="help-box">${esc(totals)}<br>Chỉ nhập vào tài khoản ${esc(repo?.s.auth.currentUser?.email||'')}.</div><br>${button('Nhập dữ liệu vào '+backendName(),'import-bundle','primary','cloud')}<p id="import-progress" class="form-note"></p>`;
+  }catch(e){target.textContent=e.message;}
+}
 
 // Cloudflare loads a recent window; older dates are paged in only when a view needs them.
 async function ensureRange(from){const repo=state.repo;if(!repo?.ensureRange)return;try{const data=await repo.ensureRange(from);if(data&&state.repo===repo){state.data=data;render();}}catch(e){toast(e.message,true);}}
@@ -438,12 +468,12 @@ function ensureDashboardRange(){const t=state.dashboardDate||today();return ensu
 async function exportData(){if(state.repo?.loadAll){const repo=state.repo,all=await repo.loadAll();if(state.repo===repo)state.data=all;}const data=Object.fromEntries(Object.keys(SCHEMAS).map(t=>[t,state.data[t].map(r=>cleanRecord(t,r))]));data.Archive=(state.data.Archive||[]).map(r=>cleanRecord('Archive',r));const blob=new Blob([JSON.stringify({app:'GymBro Web',version:2,mode:state.mode,exported_at:new Date().toISOString(),timezone:'Asia/Ho_Chi_Minh',data},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='gymbro-'+state.mode+'-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
 const READ_ONLY_SAFE_ACTIONS=new Set(['retry-connect','firebase-login','firebase-login-anyway','copy-link','disconnect','close-editor','cancel-confirm','chart-day','week-prev','week-next','week-today','cal-prev','cal-next','cal-today','cal-day','cal-log','account-view','account-settings','account-admin','account-refresh','dashboard-shift','dashboard-today','dashboard-pick-date','day-prev','day-next','view-workout-day','export','trainer-refresh-clients','trainer-open-client','exit-client-view','note-open','note-edit','note-delete','note-cancel']);
-async function action(el){const a=el.dataset.action;if(el.closest('.account-menu'))state.accountOpen=false;if(state.busy&&a!=='cancel-confirm')return;if(['local','demo'].includes(a))throw Error('Cần đăng nhập Firebase để sử dụng.');if(!READ_ONLY_SAFE_ACTIONS.has(a)){if(!writable({profile:['new-profile','estimate-energy'].includes(a)||el.closest('#entry-form')&&editorContext?.table==='WebProfile'}))return;}
+async function action(el){const a=el.dataset.action;if(el.closest('.account-menu'))state.accountOpen=false;if(state.busy&&a!=='cancel-confirm')return;if(['local','demo'].includes(a))throw Error('Cần đăng nhập Firebase để sử dụng.');if(!READ_ONLY_SAFE_ACTIONS.has(a)){if(!writable({profile:['new-profile','estimate-energy','admin-refresh','admin-owner'].includes(a)||el.closest('#entry-form')&&editorContext?.table==='WebProfile'}))return;}
   if(a==='retry-connect'){toast('Đang kết nối lại…');return resumeFirebase();}
   if(a==='view-workout-day'){state.date=el.dataset.date||today();location.hash='gym';return;}
   if(a==='dashboard-shift'){try{state.dashboardDate=chooseDashboardDate(shiftDate(state.dashboardDate||today(),Number(el.dataset.days)),today(),{allowFuture:canWriteNotes()});}catch(e){return toast(e.message,true);}render({resetChart:true});return ensureDashboardRange();}
   if(a==='dashboard-today'){state.dashboardDate=null;return render({resetChart:true});}if(a==='dashboard-pick-date'){const field=$('#dashboard-date');$('#dashboard-date-field').hidden=false;field.focus();try{field.showPicker?.();}catch{}return;}
-  if(a==='day-prev'||a==='day-next'){state.date=shiftDate(state.date,a==='day-prev'?-1:1);return render();}if(a==='new-meal'){if(route()==='dashboard'){state.date=state.dashboardDate||today();return (await getQuick()).open('meals',{date:state.date});}return (await getQuick()).open('meals');}if(a==='meal-for')return (await getQuick()).open('meals',{meal:el.dataset.meal});if(a==='food-preset')return (await getQuick()).open('meals',{text:el.dataset.food});if(a==='new-workout'){if(route()==='dashboard'){state.date=state.dashboardDate||today();return (await getQuick()).open('workouts',{date:state.date});}return (await getQuick()).open('workouts');}if(a==='new-profile')return openEditor('WebProfile',null,{date:today(),macroTargets:el.dataset.targets==='true'});if(a==='rest')return (await getQuick()).open('workouts',{text:'nghỉ',method:'text'});
+  if(a==='day-prev'||a==='day-next'){state.date=shiftDate(state.date,a==='day-prev'?-1:1);render();return ensureRange(state.date);}if(a==='new-meal'){if(route()==='dashboard'){state.date=state.dashboardDate||today();return (await getQuick()).open('meals',{date:state.date});}return (await getQuick()).open('meals');}if(a==='meal-for')return (await getQuick()).open('meals',{meal:el.dataset.meal});if(a==='food-preset')return (await getQuick()).open('meals',{text:el.dataset.food});if(a==='new-workout'){if(route()==='dashboard'){state.date=state.dashboardDate||today();return (await getQuick()).open('workouts',{date:state.date});}return (await getQuick()).open('workouts');}if(a==='new-profile')return openEditor('WebProfile',null,{date:today(),macroTargets:el.dataset.targets==='true'});if(a==='rest')return (await getQuick()).open('workouts',{text:'nghỉ',method:'text'});
   if(a==='close-editor')return closeEditor();if(a==='cancel-confirm'){if(!state.busy)$('#confirm-dialog').close();return;}
   if(a==='note-cancel')return closeNoteDialog();
   if(a==='note-open')return openNoteDialog({date:el.dataset.date||state.date||today(),target_kind:el.dataset.targetKind||'',target_id:el.dataset.targetId||''});
@@ -452,19 +482,22 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
   if(a==='trainer-refresh-clients')return loadTrainerClients({force:true});
   if(a==='trainer-open-client'){
     if(!state.connected||!isTrainer())throw Error('Chỉ huấn luyện viên được xem dữ liệu học viên.');
+    if(!writable({profile:true,allowReadOnly:true}))return;
     const targetUid=el.dataset.uid;if(!targetUid)return;
     state.busy=true;
     try{
-      const repo=createRepository(state.repo.s,targetUid);
+      const previous=state.repo,repo=createRepository(previous.s,targetUid);
       const data=await repo.load();
-      state.repo=repo;state.data=data;state.connectionError='';state.initialized=true;state.localPending=0;
+      if(state.repo!==previous)return;
+      clearOwnerDialogs();
+      state.repo=repo;state.data=data;state.connectionError='';state.initialized=true;state.localPending=0;state.trainerClientsLoading=false;
       state.viewingClient={uid:targetUid,email:el.dataset.email||'',display_name:el.dataset.name||''};
       state.dashboardDate=null;state.date=today();state.calDay=null;
       liveSync.start(repo);location.hash='dashboard';render();
     }finally{state.busy=false;}
     return;
   }
-  if(a==='exit-client-view'){state.busy=true;try{await switchToOwnRepo();}finally{state.busy=false;}return;}
+  if(a==='exit-client-view'){if(!isReadOnly())return;state.busy=true;try{await switchToOwnRepo();}finally{state.busy=false;}return;}
   if(a==='copy-link'){const url=appLink();try{await navigator.clipboard.writeText(url);toast('Đã sao chép liên kết. Dán vào trình duyệt để mở GymBro.');}catch{window.prompt('Sao chép liên kết này:',url);}return;}
   if(a==='firebase-login-anyway')return connect({force:true});
   if(a==='account-view'||a==='account-settings'){closeAccount();if(route()==='settings')return render();location.hash='settings';return;}
@@ -510,8 +543,21 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
   if(a==='remove-set'){if(document.querySelectorAll('.set-row').length<=1)return toast('Cần giữ ít nhất một set.',true);el.closest('.set-row').remove();renumberSets();saveDraft();return;}
   if(a==='cf-migrate'||a==='cf-migrate-all'){const s=state.repo.s,on=m=>{const p=$('#cf-progress');if(p)p.textContent=m;};state.busy=true;try{on('Đang tải công cụ chuyển dữ liệu…');const {migrateOwner,migrateAll}=await migrateLoader.load();state.migration=a==='cf-migrate'?[{...await migrateOwner({service:s,uid:s.auth.currentUser.uid,apiBase:BACKEND.apiBase,onProgress:on}),email:s.auth.currentUser.email}]:await migrateAll({service:s,apiBase:BACKEND.apiBase,onProgress:on});}catch(e){on('');throw Error(firebaseError(e));}finally{state.busy=false;}render();const ok=state.migration.every(r=>r.match);return toast(ok?'Đã chuyển và đối chiếu khớp hoàn toàn.':'Đã chuyển, nhưng còn mục chưa khớp. Xem bảng đối chiếu.',!ok);}
   if(a==='export')return exportData();
-  if(a==='admin-refresh'){adminUsers=await state.repo.listUsers();state.adminLoaded=true;render();return;}
-  if(a==='admin-owner'){if(!isAdmin(state.repo?.s.auth.currentUser))throw Error('Chỉ admin được quản trị.');const repo=createRepository(state.repo.s,el.dataset.uid);const data=await repo.load();state.repo=repo;state.data=data;state.viewingClient=null;state.connectionError='';state.initialized=true;liveSync.start(repo);state.localPending=0;state.historyFrom=shiftDate(today(),-29);state.historyTo=today();location.hash='history';render();return;}
+  if(a==='admin-refresh')return loadAdminUsers();
+  if(a==='admin-owner'){
+    if(!isAdmin(state.repo?.s.auth.currentUser))throw Error('Chỉ admin được quản trị.');
+    state.busy=true;
+    try{
+      const previous=state.repo,repo=createRepository(previous.s,el.dataset.uid);
+      const data=await repo.load();
+      if(state.repo!==previous)return;
+      clearOwnerDialogs();
+      state.repo=repo;state.data=data;state.viewingClient=null;state.connectionError='';state.initialized=true;
+      if(repo.ownerUid===repo.uid)state.accountProfile=latestProfile(data.WebProfile);
+      liveSync.start(repo);state.localPending=0;state.historyFrom=shiftDate(today(),-29);state.historyTo=today();location.hash='history';render();
+    }finally{state.busy=false;}
+    return;
+  }
   if(a==='firebase-login')return connect();
   if(a==='import-bundle'){
     if(!pendingImport||!writable())return;const bundle=pendingImport,repo=state.repo;if(repo.ownerUid!==repo.uid)throw Error('Quay về dữ liệu của mình trước khi migrate.');
@@ -521,7 +567,7 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
       await load();pendingImport=null;render();toast(`Đã nhập ${result.inserted} mục; bỏ qua ${result.skipped} mục đã có.`);
     });
   }
-  if(a==='disconnect'){++authVersion;resumeRetry.reset();state.retrySession=null;dropCache();$('#note-dialog')?.close();noteContext=null;state.trainerClients=[];state.trainerClientsLoaded=false;state.trainerClientsLoading=false;state.viewingClient=null;state.adminLoaded=false;adminUsers=[];await logoutFirebase();++authVersion;setRepo('firebase');state.initialized=false;state.authRestoring=false;state.data=emptyData();state.connectionError='';render();toast('Đã đăng xuất.');return;}
+  if(a==='disconnect'){++authVersion;resumeRetry.reset();state.retrySession=null;dropCache();clearOwnerDialogs();state.trainerClients=[];state.trainerClientsLoaded=false;state.trainerClientsLoading=false;state.viewingClient=null;state.adminLoaded=false;adminUsers=[];await logoutFirebase();++authVersion;setRepo('firebase');state.initialized=false;state.authRestoring=false;state.data=emptyData();state.connectionError='';render();toast('Đã đăng xuất.');return;}
   if(a==='repeat'){
     if(!writable())return;const rows=active(state.data.WebWorkouts).filter(r=>r.kind!=='rest'&&r.date<state.date);const last=rows.map(r=>r.date).sort().at(-1);if(!last)return toast('Chưa có buổi tập trước ngày đang chọn để lặp lại.',true);const list=rows.filter(r=>r.date===last);const plans=list.map(r=>({...r,id:uid(),date:state.date,created_at:new Date().toISOString(),updated_at:new Date().toISOString(),deleted:false,kcal_burned_est:'',kcal_estimation_notes:'',_row:undefined,_revision:undefined,_originalUpdatedAt:undefined}));
     return ask('Lặp buổi tập gần nhất?',`Sao chép ${list.length} bài từ ${dateLabel(last)} sang ${dateLabel(state.date)} với số kg và reps cũ. Dùng khi bạn đã hoàn thành buổi tập; có thể sửa từng bài sau đó.`, 'Ghi lại buổi tập',async()=>{const fresh=await state.repo.load();if(active(fresh.WebWorkouts).some(r=>r.date===state.date&&r.kind==='rest'))throw Error('Ngày đang chọn được đánh dấu nghỉ. Hãy sửa mục ngày nghỉ trước.');for(const r of estimateWorkoutBatch(plans,{weight:workoutWeight(fresh.WebProfile,state.date)}))await state.repo.save('WebWorkouts',r);await load();render();toast('Đã sao chép buổi tập.');});
@@ -614,32 +660,30 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const m=document.querySelector('.row-menu[open]');if(m){m.open=false;m.querySelector('summary')?.focus();}}});
 document.addEventListener('submit',e=>{if(e.target.id==='entry-form')submitEntry(e);if(e.target.id==='note-form')submitNote(e);});
 async function handleAdminChange(t){
-  if(state.busy||!state.connected||!isAdmin(state.repo?.s.auth.currentUser))return;
-  const uidTarget=t.dataset.uid;if(!uidTarget)return;
+  const repo=state.repo;
+  if(state.busy||!state.connected||!isAdmin(repo?.s.auth.currentUser))return;
+  const uidTarget=t.dataset.uid,value=t.value;
+  if(!uidTarget||uidTarget===repo.uid)return;
+  let update,message;
   if(t.classList.contains('admin-role-select')){
-    if(typeof state.repo?.setRole!=='function')return;
-    state.busy=true;t.disabled=true;
-    try{
-      await state.repo.setRole(uidTarget,t.value);
-      adminUsers=await state.repo.listUsers();
-      toast('Đã cập nhật vai trò.');
-    }catch(err){toast(firebaseError(err),true);}
-    finally{state.busy=false;render();}
-    return;
+    if(typeof repo.setRole!=='function')return;
+    update=()=>repo.setRole(uidTarget,value);
+    message='Đã cập nhật vai trò.';
+  }else{
+    if(typeof repo.assignTrainer!=='function'||typeof repo.unassignTrainer!=='function')return;
+    update=()=>value?repo.assignTrainer(uidTarget,value):repo.unassignTrainer(uidTarget);
+    message=value?'Đã gán huấn luyện viên.':'Đã gỡ huấn luyện viên.';
   }
-  if(t.classList.contains('admin-trainer-select')){
-    if(typeof state.repo?.assignTrainer!=='function'||typeof state.repo?.unassignTrainer!=='function')return;
-    state.busy=true;t.disabled=true;
-    try{
-      if(t.value)await state.repo.assignTrainer(uidTarget,t.value);
-      else await state.repo.unassignTrainer(uidTarget);
-      adminUsers=await state.repo.listUsers();
-      toast(t.value?'Đã gán huấn luyện viên.':'Đã gỡ huấn luyện viên.');
-    }catch(err){toast(firebaseError(err),true);}
-    finally{state.busy=false;render();}
-  }
+  state.busy=true;t.disabled=true;
+  try{
+    await update();
+    const users=await repo.listUsers();
+    if(state.repo!==repo)return;
+    adminUsers=users;toast(message);
+  }catch(err){if(state.repo===repo)toast(firebaseError(err),true);}
+  finally{state.busy=false;if(state.repo===repo)render();}
 }
-document.addEventListener('change',e=>{const t=e.target;if(t.classList?.contains('admin-role-select')||t.classList?.contains('admin-trainer-select')){void handleAdminChange(t);return;}if(t.id==='dashboard-date'){try{state.dashboardDate=chooseDashboardDate(t.value,today(),{allowFuture:canWriteNotes()});render();ensureDashboardRange();}catch(e){toast(e.message,true);}return;}if(t.id==='migration-file'){selectImport(t.files[0]);return;}if(t.closest('#entry-form')){updateForm();saveDraft();return;}if(t.id==='log-date'){if(t.value)state.date=t.value;return render();}if(t.id==='progress-exercise'){state.exercise=t.value;return render();}if(t.id==='cal-month'){calendarLoader.load().then(cal=>{if(cal.validMonth(t.value)&&t.value<=cal.monthOf(today())){state.calMonth=t.value;state.calDay=null;render();ensureRange(cal.shiftMonth(t.value,-1)+'-01');}}).catch(err=>toast(err.message,true));return;}});
+document.addEventListener('change',e=>{const t=e.target;if(t.classList?.contains('admin-role-select')||t.classList?.contains('admin-trainer-select')){void handleAdminChange(t);return;}if(t.id==='dashboard-date'){try{state.dashboardDate=chooseDashboardDate(t.value,today(),{allowFuture:canWriteNotes()});render();ensureDashboardRange();}catch(e){toast(e.message,true);}return;}if(t.id==='migration-file'){selectImport(t.files[0]);return;}if(t.closest('#entry-form')){updateForm();saveDraft();return;}if(t.id==='log-date'){if(!t.value)return;state.date=t.value;render();return ensureRange(state.date);}if(t.id==='progress-exercise'){state.exercise=t.value;return render();}if(t.id==='cal-month'){calendarLoader.load().then(cal=>{if(cal.validMonth(t.value)&&t.value<=cal.monthOf(today())){state.calMonth=t.value;state.calDay=null;render();ensureRange(cal.shiftMonth(t.value,-1)+'-01');}}).catch(err=>toast(err.message,true));return;}});
 document.addEventListener('compositionstart',e=>{if(e.target.id==='history-search')searchComposing=true;});
 document.addEventListener('compositionend',e=>{if(e.target.id==='history-search'){searchComposing=false;setHistorySearch(e.target.value);}});
 document.addEventListener('input',e=>{if(e.target.closest('#entry-form')){if(e.target.name==='exercise')updateForm();scheduleSaveDraft();}if(e.target.id==='history-search'&&!searchComposing&&!e.isComposing)setHistorySearch(e.target.value);});

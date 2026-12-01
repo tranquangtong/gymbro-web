@@ -45,6 +45,24 @@ test('Quick compose flushes the latest input and selected unit on close and when
  assert.equal(JSON.parse(c.storage.get(key)).food,'Món vừa sửa');
 });
 
+test('Switching to a read-only account blocks quick actions, late dialogs and draft writes',async t=>{
+ const c=composer(t);
+ let resolveFoods;
+ c.state.repo.loadFoods=()=>new Promise(resolve=>{resolveFoods=resolve;});
+ const pending=c.ui.showLibrary();
+ c.state.repo={ownerUid:'client',uid:'test',readOnly:true};
+ c.ui.reset();
+ resolveFoods([{id:'banana',name:'Chuối'}]);
+ await pending;
+ await c.ui.open('meals');
+ await c.ui.showPhotos('meal');
+ c.click('estimate-help');
+ c.click('new-food');
+ c.dialogEvents.change({target:{id:'existing-photo',files:[{}]}});
+ assert.equal(c.dialog.open,false);
+ assert.equal(c.storage.size,0);
+});
+
 test('Quick exercise suggestions resolve spelling variants to one choice with the latest kind',async t=>{
  const c=composer(t);
  c.state.data.WebWorkouts=[

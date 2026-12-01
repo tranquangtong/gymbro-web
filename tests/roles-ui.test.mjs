@@ -89,7 +89,16 @@ test('Admin user list renders Admin badge without controls for self, role select
   assert.match(html,/admin-trainer-select" data-uid="u-client"/);
   assert.match(html,/<option value="">Chưa gán<\/option>/);
   assert.match(html,/<option value="u-coach" selected>coach@example\.com<\/option>/);
-  assert.equal((html.match(/data-action="admin-owner"/g)||[]).length,3);
+  assert.doesNotMatch(html,/data-action="admin-owner"[^>]*data-uid="u-admin"/);
+  assert.equal((html.match(/data-action="admin-owner"/g)||[]).length,2);
+});
+
+test('Legacy admin rows render account access without role or assignment selects',()=>{
+  const users=[{uid:'self',email:'admin@example.com'},{uid:'client',email:'client@example.com'}];
+  const html=renderAdminUsersList({users,currentUid:'self',canManageRoles:false,esc,button});
+  assert.doesNotMatch(html,/<select\b/);
+  assert.match(html,/data-action="admin-owner"[^>]*data-uid="client"/);
+  assert.doesNotMatch(html,/data-action="admin-owner"[^>]*data-uid="self"/);
 });
 
 test('Trainer clients card lists clients with Xem button and exit button for active client',()=>{

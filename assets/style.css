@@ -1456,7 +1456,7 @@ body:has(.floating-log-actions):not(:has(.day-row .floating-log-actions)) .scrol
 .coach-note-item{padding:12px 14px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:12px;background:var(--bg);min-width:0}
 .coach-note-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px}
 .coach-note-meta{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;min-width:0;font-size:13px}
-.coach-note-meta strong{color:var(--ink);font-weight:600}
+.coach-note-meta strong{color:var(--ink);font-weight:600;overflow-wrap:anywhere}
 .coach-note-date{color:var(--muted);font-size:12.5px}
 .coach-note-actions{display:flex;align-items:center;gap:10px;flex-shrink:0}
 .coach-note-action{min-height:36px;padding:4px 6px;font-size:13.5px}
