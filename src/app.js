@@ -5,6 +5,7 @@ import {walkingSettings,applyWalkingSettings,isWalking} from './core/walking.js'
 import {estimateWorkoutBatch,workoutWeight} from './core/workout-kcal.js';
 import {DASHBOARD_DAYS,macroProgress,energyDays,dashboardDay,chooseDashboardDate,renderMacroDials,renderEnergyChart,renderEnergyChartCompact,updateCompactChartSelection,renderWorkoutInsight,previousSessionIndex,focusEnergyChart,energyHero,renderEnergyHero} from './ui/dashboard.js';
 import {notesForDate,notesForTarget,upcomingNotes,renderDayNotesCard,renderUpcomingNotesCard,renderLogNotes,renderTrainerClientsCard,renderAdminUsersList} from './ui/roles-ui.js';
+import {isProfileSkipped,markProfileSkipped,clearProfileSkip,canChooseOwnRole,canSwitchOwnRoleInSettings,resolveOnboardingStep,defaultOnboardingRole,roleSwitchConfirmCopy,PROFILE_DEMO_STEPS,PAUSE_SVG,PLAY_SVG,createOnboardingDemoPlayer,renderRoleStep,renderProfileStep,renderProfileReminder,renderSettingsRoleCard} from './ui/onboarding.js';
 import {accessStage,SESSION_MS,sessionValid,verifySession,profileDetails,profileComplete,validatePersonalProfile,estimateEnergy,estimateMacroTargets,suggestMacroGoal,currentNutritionTargets} from './data/access.js';
 import {startupMode,saveMessage,rememberRepoMode,updateLocalPending,loadCurrentData,createLiveSync,transferLocalData} from './data/sync.js';
 import './data/local-extras.js';
@@ -40,7 +41,7 @@ const $=s=>document.querySelector(s);
 const nav=[['dashboard','dashboard','Hôm nay'],['eat','food','Ăn uống'],['gym','gym','Tập luyện'],['history','history','Nhật ký'],['archive','history','Tư liệu'],['settings','settings','Thêm']];
 const STORE='gymbro.v1.preferences';
 let preferences={};try{preferences=JSON.parse(localStorage.getItem(STORE)||'{}');}catch{}
-const state={mode:startupMode(preferences),data:emptyData(),repo:null,connected:false,dashboardDate:null,date:today(),calWeek:null,historyFrom:shiftDate(today(),-6),historyTo:today(),historyType:'all',historyOpen:new Set(),historyTouched:new Set(),search:'',exercise:'',busy:false,connectionError:'',initialized:false,authRestoring:true,localPending:0,accountProfile:{},trainerClients:[],trainerClientsLoaded:false,trainerClientsLoading:false,viewingClient:null,adminLoaded:false};
+const state={mode:startupMode(preferences),data:emptyData(),repo:null,connected:false,dashboardDate:null,date:today(),calWeek:null,historyFrom:shiftDate(today(),-6),historyTo:today(),historyType:'all',historyOpen:new Set(),historyTouched:new Set(),search:'',exercise:'',busy:false,connectionError:'',initialized:false,authRestoring:true,localPending:0,accountProfile:{},trainerClients:[],trainerClientsLoaded:false,trainerClientsLoading:false,viewingClient:null,adminLoaded:false,onboardingStep:null,onboardingRole:null};
 const isReadOnly=()=>Boolean(state.repo?.readOnly);
 const isTrainer=()=>Boolean(state.repo?.isTrainer);
 const canWriteNotes=()=>Boolean(state.connected&&typeof state.repo?.saveNote==='function'&&((state.repo?.isTrainer&&state.repo?.readOnly)||(isAdmin(state.repo?.s.auth.currentUser)&&state.repo?.ownerUid!==state.repo?.uid)));
@@ -56,7 +57,7 @@ function schedulePersist(){
   if(state.mode!=='firebase'||!state.connected||!state.initialized||!repo||repo.ownerUid!==repo.uid||repo.readOnly)return;
   persistTimer=setTimeout(()=>{if(state.connected&&state.initialized&&state.repo===repo)writeSnapshot(localStorage,{uid:repo.uid,sessionExpiresAt:repo.s.sessionExpiresAt,data:state.data,user:accountUser()});},1500);
 }
-let expiryTimer=null;let toastTimer,editorContext=null,noteContext=null,localError='',authVersion=0,authWatch=null;let pendingImport=null;let adminUsers=[];let bannerHtml='';
+let expiryTimer=null;let toastTimer,editorContext=null,noteContext=null,localError='',authVersion=0,authWatch=null;let pendingImport=null;let adminUsers=[];let bannerHtml='';let onboardingDemoPlayer=null;
 function toast(message,error=false){clearTimeout(toastTimer);$('#toast').className='toast'+(error?' error':'');$('#toast').textContent=message;toastTimer=setTimeout(()=>{$('#toast').textContent='';$('#toast').className='';},6500);}
 function route(){if(location.hash==='#admin'&&state.connected&&isAdmin(state.repo?.s.auth.currentUser))return 'admin';return nav.some(n=>n[0]===location.hash.slice(1))?location.hash.slice(1):'dashboard';}
 function remember(){try{preferences=rememberRepoMode(localStorage,STORE,preferences,state.mode==='demo'?'local':state.mode);}catch{toast('Không lưu được cài đặt trên thiết bị.',true);}}
@@ -119,14 +120,66 @@ function loginPage(){
   if(app){const ios=platformOf()==='ios',browser=ios?'Safari':'Chrome';
     return `<section class="access-card inapp-card"><p class="eyebrow">GymBro</p><h1>Mở bằng ${browser} để đăng nhập.</h1><p>Bạn đang mở GymBro trong trình duyệt của <strong>${esc(app)}</strong>. Trình duyệt này chặn bước đăng nhập Google, nên cần mở GymBro bằng ${browser}.</p><div class="inapp-actions"><a class="button primary" href="${esc(externalOpenUrl(location.href))}" rel="noopener">${icon('arrow')}Mở bằng ${browser}</a>${button('Sao chép liên kết','copy-link','','copy','type="button"')}</div><ol class="inapp-steps"><li>Nếu nút trên không mở được: bấm <strong>⋯</strong> ở góc trên của ${esc(app)} → <strong>Mở bằng trình duyệt</strong>${ios?' (Safari)':''}.</li><li>Hoặc sao chép liên kết rồi dán vào ${browser}: <code>${esc(appLink())}</code></li><li>Đăng nhập Google trong ${browser}.${ios?' Muốn dùng như app: bấm Chia sẻ → <strong>Thêm vào MH chính</strong>.':''}</li></ol><button type="button" class="text-button" data-action="firebase-login-anyway">Vẫn thử đăng nhập ở đây</button>${note}</section>`;}
   return `<section class="access-card"><p class="eyebrow">GymBro</p><h1>Nhật ký riêng của bạn.</h1><p>Đăng nhập Google để bắt đầu. Nhật ký được lưu trên máy chủ GymBro theo tài khoản Google của bạn.</p>${button('Đăng nhập bằng Google','firebase-login','primary','cloud')}${note}<p class="form-note">Phiên ứng dụng được giữ tối đa 14 ngày kể từ lần đăng nhập, sau đó cần đăng nhập lại.</p></section>`;}
-function profileGate(){return `<section class="access-card"><p class="eyebrow">Bước đầu tiên</p><h1>Hoàn tất hồ sơ của bạn.</h1><p>Thêm cân nặng, chiều cao, BMR/TDEE, cân nặng mục tiêu và mục tiêu tập luyện trước khi ghi nhật ký.</p>${button('Nhập thông tin cá nhân','new-profile','primary','scale')}<p class="form-note">BMR/TDEE có thể nhập số đã biết hoặc ước tính rồi chỉnh lại. Bạn có thể cập nhật hồ sơ bất kỳ lúc nào.</p>${button('Đăng xuất','disconnect','text-button','')}</section>`;}
+function stopOnboardingDemo(){onboardingDemoPlayer?.stop();onboardingDemoPlayer=null;}
+function startOnboardingDemo(){
+  stopOnboardingDemo();
+  const stage=$('#main .onboarding-demo-stage');
+  if(!stage||stage.isConnected===false)return;
+  let lastScene=0;
+  const alive=()=>{if(!stage||stage.isConnected===false){stopOnboardingDemo();return false;}return true;};
+  const syncScene=n=>{
+    if(!alive())return;
+    const step=PROFILE_DEMO_STEPS[n-1]||PROFILE_DEMO_STEPS[0];
+    if(stage.dataset){
+      if(lastScene===n){delete stage.dataset.scene;void stage.offsetWidth;}
+      stage.dataset.scene=String(n);
+    }
+    lastScene=n;
+    stage.setAttribute('aria-label',`Minh họa bước ${n} trên ${PROFILE_DEMO_STEPS.length}: ${step.caption}`);
+    const caption=$('#main .onboarding-demo .demo-caption');
+    if(caption)caption.innerHTML=`<strong>Bước ${n}/${PROFILE_DEMO_STEPS.length}</strong> · ${esc(step.caption)}`;
+    document.querySelectorAll('#main .onboarding-demo .demo-dot').forEach(dot=>{
+      const on=Number(dot.dataset.step)===n;
+      dot.classList.toggle('active',on);
+      if(on)dot.setAttribute('aria-current','step');
+      else dot.removeAttribute('aria-current');
+    });
+  };
+  const syncState=st=>{
+    if(!alive())return;
+    stage.classList.toggle('is-paused',!st.playing);
+    const toggle=$('#main .onboarding-demo .demo-toggle');
+    if(!toggle)return;
+    toggle.setAttribute('aria-label',st.playing?'Tạm dừng':'Phát tiếp');
+    toggle.setAttribute('aria-pressed',String(!st.playing));
+    toggle.innerHTML=st.playing?PAUSE_SVG:PLAY_SVG;
+  };
+  const reduced=Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+  onboardingDemoPlayer=createOnboardingDemoPlayer({reducedMotion:reduced,onScene:syncScene,onState:syncState});
+  onboardingDemoPlayer.play();
+}
+function profileGate(){
+  const step=resolveOnboardingStep(state.repo,state.onboardingStep);
+  if(step===1){
+    const selectedRole=defaultOnboardingRole(state.repo,state.onboardingRole);
+    return renderRoleStep({selectedRole,busy:state.busy,esc,icon,button});
+  }
+  return renderProfileStep({showStepCount:canChooseOwnRole(state.repo),esc,icon,button});
+}
 function render({resetChart=false}={}){
   schedulePersist();
   const oldChart=$('.energy-chart-scroll'),previousChart=!resetChart&&oldChart?{key:oldChart.dataset.chartKey,left:oldChart.scrollLeft}:null;
   renderChrome();const stage=accessStage(state);document.body.classList.toggle('access-locked',['restoring','loading','login','error'].includes(stage));
-  if(stage==='login'){$('#main').innerHTML=loginPage();return;}
-  if(stage==='restoring'||stage==='loading'||stage==='error'){$('#main').innerHTML=`<section class="access-card"><h1>${stage==='error'?'Chưa kết nối được GymBro':stage==='restoring'?'Đang khôi phục đăng nhập…':'Đang tải dữ liệu '+backendName()+'…'}</h1><p>${state.connectionError?esc(state.connectionError):'Vui lòng chờ một chút.'}</p>${stage!=='restoring'?button('Kết nối lại','retry-connect','primary','cloud')+button('Đăng xuất','disconnect','','close'):''}</section>`;return;}
-  if(stage==='profile'&&!['settings','admin'].includes(route())&&!isReadOnly()&&!active(state.data.CoachNotes||[]).length){$('#main').innerHTML=profileGate();return;}
+  if(stage==='ready'&&state.repo?.ownerUid===state.repo?.uid)clearProfileSkip(localStorage,state.repo.uid);
+  if(stage==='login'){stopOnboardingDemo();$('#main').innerHTML=loginPage();return;}
+  if(stage==='restoring'||stage==='loading'||stage==='error'){stopOnboardingDemo();$('#main').innerHTML=`<section class="access-card"><h1>${stage==='error'?'Chưa kết nối được GymBro':stage==='restoring'?'Đang khôi phục đăng nhập…':'Đang tải dữ liệu '+backendName()+'…'}</h1><p>${state.connectionError?esc(state.connectionError):'Vui lòng chờ một chút.'}</p>${stage!=='restoring'?button('Kết nối lại','retry-connect','primary','cloud')+button('Đăng xuất','disconnect','','close'):''}</section>`;return;}
+  if(stage==='profile'&&!isProfileSkipped(localStorage,state.repo?.uid)&&!['settings','admin'].includes(route())&&!isReadOnly()&&!active(state.data.CoachNotes||[]).length){
+    const step=resolveOnboardingStep(state.repo,state.onboardingStep);
+    $('#main').innerHTML=profileGate();
+    if(step===2)startOnboardingDemo();else stopOnboardingDemo();
+    return;
+  }
+  stopOnboardingDemo();
   boot.mark(stage==='cached'?'cached':'ready');
   if(route()==='settings'&&state.connected&&isTrainer()&&typeof state.repo?.listClients==='function'&&!state.trainerClientsLoaded&&!state.trainerClientsLoading)void loadTrainerClients();
   if(route()==='admin'&&state.connected&&isAdmin(state.repo?.s.auth.currentUser)&&!state.adminLoaded)void loadAdminUsers();
@@ -162,7 +215,9 @@ function dashboard(){
   lastDashboardChart={days,currentDate:chartOpts.currentDate,target:chartOpts.target,proteinTarget:chartOpts.proteinTarget};
   const dayNotesHtml=renderDayNotesCard({date:t,notes:notesForDate(state.data.CoachNotes,t),canWrite:writeNotes,canEditNote,esc,dateLabel,button,card});
   const upcomingHtml=renderUpcomingNotesCard({notes:upcomingNotes(state.data.CoachNotes,today()),canEditNote,esc,dateLabel,card});
+  const profileReminderHtml=!ro&&state.connected&&state.initialized&&state.repo?.ownerUid===state.repo?.uid&&!profileComplete(state.accountProfile)?renderProfileReminder({button}):'';
   return heading('',isToday?'Hôm nay':'Ngày '+dateLabel(t),dateLabel(t,true),dateTools)+
+  profileReminderHtml+
   renderEnergyHero(energyHero(meals,p),{isToday,readOnly:ro})+
   (ro?'':`<div class="dashboard-quick-actions" role="group" aria-label="Thêm nhật ký">${button('Thêm món','new-meal','primary floating-log-button','plus','type="button"')}${button('Thêm bài tập','new-workout','workout-log-button floating-log-button','plus','type="button"')}</div>`)+
   dayNotesHtml+
@@ -229,10 +284,11 @@ function settingsPage(){
     firebaseUiLoader.load().then(()=>{if(route()==='settings')render();}).catch(err=>toast(err.message,true));
     return heading('','Thêm','Tài khoản, hồ sơ và dữ liệu.')+`<div class="settings-simple"><section class="card" aria-busy="true"><p class="card-sub">Đang tải cài đặt…</p></section></div>`;
   }
+  const roleCard=state.connected?renderSettingsRoleCard({repo:state.repo,card,esc,icon}):'';
   const trainerCard=state.connected&&isTrainer()&&typeof state.repo?.listClients==='function'
     ?renderTrainerClientsCard({clients:state.trainerClients,loading:state.trainerClientsLoading,currentOwnerUid:state.repo.ownerUid,esc,card,button})
     :'';
-  return mod.firebaseSettings({state,bootTiming:boot.marks,profile:latestProfile(state.data.WebProfile),fmt,esc,card,button,heading,dateLabel,trainerCard})+migrationCard();
+  return mod.firebaseSettings({state,bootTiming:boot.marks,profile:latestProfile(state.data.WebProfile),fmt,esc,card,button,heading,dateLabel,roleCard,trainerCard})+migrationCard();
 }
 function migrationReport(r){const labels=migrateLoader.peek()?.KIND_LABELS||DEFAULT_KIND_LABELS;return `<div class="migration-report"><p class="migration-title"><strong>${esc(r.email||r.uid)}</strong> <span class="${r.match?'ok':'bad'}">${r.match?'Khớp hoàn toàn':'Chưa khớp'}</span></p><div class="chart-table-scroll"><table class="migration-table"><thead><tr><th scope="col">Loại</th><th scope="col">Firestore</th><th scope="col">Cloudflare</th><th scope="col">Mới chép</th><th scope="col">Đối chiếu</th></tr></thead><tbody>${Object.entries(r.kinds).map(([k,v])=>`<tr><th scope="row">${labels[k]||k}</th><td>${fmt(v.source)}</td><td>${fmt(v.target)}</td><td>${fmt(v.saved)}</td><td class="${v.match?'ok':'bad'}">${v.match?'Khớp':`Thiếu ${v.diff.missing.length}, khác ${v.diff.changed.length}, dư ${v.diff.extra.length}`}</td></tr>`).join('')}</tbody></table></div>${Object.entries(r.kinds).filter(([,v])=>!v.match).map(([k,v])=>`<p class="form-note">${labels[k]||k}: ${esc([...v.diff.missing.map(id=>'thiếu '+id),...v.diff.changed.map(id=>'khác '+id),...v.diff.extra.map(id=>'dư '+id)].slice(0,8).join(', '))}</p>`).join('')}</div>`;}
 function migrationCard(){if(!BACKEND.apiBase||!state.connected||state.repo?.ownerUid!==state.repo?.uid||isReadOnly())return '';const admin=isAdmin(state.repo?.s.auth.currentUser);return `<div class="settings-simple">${card('Chuyển dữ liệu sang Cloudflare',BACKEND.kind==='cloudflare'?'Đang dùng Cloudflare. Chạy lại chỉ để bổ sung mục còn trên Firestore.':'Firestore vẫn là nơi lưu chính cho tới khi chuyển chính thức.',`<p class="form-note">Sao chép nhật ký, hồ sơ, tư liệu và thư viện món từ Firestore sang Cloudflare D1, giữ nguyên ID và chủ sở hữu. Không xoá gì trên Firestore. Chạy lại an toàn: mục đã có chỉ được cập nhật khi Firestore có bản mới hơn. Ảnh món không được chuyển; ảnh mới được giữ trên Cloudflare 7 ngày.</p><div class="page-tools">${button('Chuyển dữ liệu của tôi','cf-migrate','primary','cloud')}${admin?button('Chuyển mọi tài khoản','cf-migrate-all','','cloud'):''}</div><p class="form-note" id="cf-progress" role="status"></p>${(state.migration||[]).map(migrationReport).join('')}`)}</div>`;}
@@ -243,7 +299,7 @@ function selectField(label,name,options,value){return `<label class="field">${la
 function expireSession(){
   dropCache();
   if(state.mode==='firebase'&&!state.connected){const retrying=!!state.retrySession;resumeRetry.reset();state.retrySession=null;state.authRestoring=false;if(retrying){state.connectionError='Phiên đăng nhập đã hết hạn. Hãy đăng nhập Google lại.';logoutFirebase().catch(()=>{});}render();return;}
-  saveDraft();liveSync.stop();resumeRetry.reset();state.retrySession=null;clearTimeout(expiryTimer);++authVersion;state.connected=false;state.initialized=false;state.authRestoring=false;state.repo=null;state.data=emptyData();state.accountProfile={};state.localPending=0;state.connectionError='Phiên đăng nhập đã hết hạn. Hãy đăng nhập Google lại.';
+  saveDraft();liveSync.stop();resumeRetry.reset();state.retrySession=null;clearTimeout(expiryTimer);++authVersion;state.connected=false;state.initialized=false;state.authRestoring=false;state.repo=null;state.data=emptyData();state.accountProfile={};state.localPending=0;state.onboardingStep=null;state.onboardingRole=null;stopOnboardingDemo();state.connectionError='Phiên đăng nhập đã hết hạn. Hãy đăng nhập Google lại.';
   clearOwnerDialogs();render();logoutFirebase().catch(()=>{});
 }
 function clearOwnerDialogs(){
@@ -258,7 +314,7 @@ function writable({profile=false,allowReadOnly=false}={}){
   if(['login','restoring','loading','cached','error'].includes(stage)){toast(stage==='error'?state.connectionError:stage==='login'?'Đăng nhập Google trước khi sử dụng.':stage==='cached'?(state.connectionError?'Chưa kết nối được máy chủ nên chưa ghi được. Bấm nút làm mới ⟳ để thử lại.':'Đang kết nối máy chủ để đồng bộ. Thử lại sau giây lát.'):'Đang khôi phục tài khoản và dữ liệu. Vui lòng chờ.',true);render();return false;}
   if(navigator.onLine===false){toast('Đang mất mạng. Chưa lưu lên máy chủ; nội dung đang nhập vẫn được giữ. Bật mạng rồi bấm Lưu lại.',true);return false;}
   if(!allowReadOnly&&isReadOnly()){toast('Bạn chỉ có quyền xem và nhận xét dữ liệu học viên này.',true);return false;}
-  if(!profile&&stage==='profile'&&!isReadOnly()){toast('Hoàn tất hồ sơ cá nhân trước khi ghi nhật ký.',true);if($('#quick-dialog')?.open)$('#quick-dialog').close();if($('#editor').open)$('#editor').close();openEditor('WebProfile',null,{date:today()});return false;}
+  if(!profile&&stage==='profile'&&!isReadOnly()&&!isProfileSkipped(localStorage,state.repo?.uid)){toast('Hoàn tất hồ sơ cá nhân trước khi ghi nhật ký.',true);if($('#quick-dialog')?.open)$('#quick-dialog').close();if($('#editor').open)$('#editor').close();openEditor('WebProfile',null,{date:today()});return false;}
   return true;
 }
 function draftKey(table){return 'gymbro.v2.draft.'+(state.repo?.ownerUid||'signed-out')+'.'+table;}
@@ -302,9 +358,9 @@ const scheduleSaveDraft=debounce(saveDraftNow,300);
 function saveDraft(){scheduleSaveDraft.cancel();saveDraftNow();}
 function closeEditor(){if(state.busy)return;saveDraft();$('#editor').close();editorContext=null;}
 async function submitEntry(e){e.preventDefault();if(state.busy)return;if(!writable({profile:editorContext?.table==='WebProfile'}))return;const error=$('#entry-error');error.textContent='';let saved=false;try{let r=formRecord();const table=editorContext.table;table==='Archive'?validateArchive(r):validateRecord(table,r);if(table==='WebProfile')validatePersonalProfile(r);state.busy=true;lockEditor(true);if(table==='WebWorkouts'){
-      const fresh=await state.repo.load();r=estimateWorkoutBatch([r],{weight:workoutWeight(fresh.WebProfile,r.date)})[0];const same=active(fresh.WebWorkouts).filter(x=>x.date===r.date&&x.id!==r.id);if(r.kind==='rest'&&same.length)throw Error('Ngày này đã có nhật ký tập/nghỉ. Hãy kiểm tra nhật ký trước.');if(r.kind!=='rest'&&same.some(x=>x.kind==='rest'))throw Error('Ngày này đang được đánh dấu nghỉ. Hãy xóa mục ngày nghỉ trước khi ghi bài tập.');
+      const fresh=await state.repo.load();const w=workoutWeight(fresh.WebProfile,r.date);if(w)r=estimateWorkoutBatch([r],{weight:w})[0];const same=active(fresh.WebWorkouts).filter(x=>x.date===r.date&&x.id!==r.id);if(r.kind==='rest'&&same.length)throw Error('Ngày này đã có nhật ký tập/nghỉ. Hãy kiểm tra nhật ký trước.');if(r.kind!=='rest'&&same.some(x=>x.kind==='rest'))throw Error('Ngày này đang được đánh dấu nghỉ. Hãy xóa mục ngày nghỉ trước khi ghi bài tập.');
     }
-    await state.repo.save(table,r);if(table==='WebProfile'&&state.repo.ownerUid===state.repo.uid)state.accountProfile=r;saved=true;scheduleSaveDraft.cancel();try{sessionStorage.removeItem(draftKey(table));}catch{}$('#editor').close();editorContext=null;toast(saveMessage(state));await load();render();
+    await state.repo.save(table,r);if(table==='WebProfile'&&state.repo.ownerUid===state.repo.uid){state.accountProfile=r;clearProfileSkip(localStorage,state.repo.uid);}saved=true;scheduleSaveDraft.cancel();try{sessionStorage.removeItem(draftKey(table));}catch{}$('#editor').close();editorContext=null;toast(saveMessage(state));await load();render();
   }catch(err){if(saved){state.connectionError='Đã lưu, nhưng chưa làm mới được dữ liệu: '+err.message;render();toast('Đã lưu. Hãy làm mới để cập nhật dashboard.',true);}else{error.textContent=firebaseError(err);saveDraft();}}finally{state.busy=false;lockEditor(false);}}
 function lockEditor(locked){$('#editor').querySelectorAll('button,input,select,textarea').forEach(el=>el.disabled=locked);if(!locked)updateForm();}
 function ask(title,message,actionText,callback,danger=false){const d=$('#confirm-dialog');d.innerHTML=`<div class="dialog-inner"><div class="dialog-header"><h2 id="confirm-title">${title}</h2><button class="close-button" data-action="cancel-confirm" aria-label="Đóng">${icon('close')}</button></div><p class="help-box">${message}</p><div class="form-error" role="alert"></div><div class="form-actions"><button class="button" data-action="cancel-confirm">Để sau</button><button class="button ${danger?'danger':'primary'}" id="confirm-action">${actionText}</button></div></div>`;d.showModal();$('#confirm-action').onclick=async()=>{if(state.busy)return;state.busy=true;d.querySelectorAll('button').forEach(b=>b.disabled=true);try{await callback();d.close();}catch(e){d.querySelector('.form-error').textContent=e.message;}finally{state.busy=false;d.querySelectorAll('button').forEach(b=>b.disabled=false);}};}
@@ -318,7 +374,7 @@ function keepForRetry(service,e){
 }
 async function activateFirebase(service){
   const previousVersion=authVersion;try{await verifySession(service);}catch(e){if(keepForRetry(service,e)){state.authRestoring=false;state.connectionError=firebaseError(e);resumeRetry.failed();render();}throw e;}if(previousVersion!==authVersion||state.mode!=='firebase')return;state.retrySession=null;
-  liveSync.stop();clearOwnerDialogs();adminUsers=[];state.adminLoaded=false;state.trainerClients=[];state.trainerClientsLoaded=false;state.trainerClientsLoading=false;state.viewingClient=null;const generation=++authVersion;
+  liveSync.stop();clearOwnerDialogs();stopOnboardingDemo();adminUsers=[];state.adminLoaded=false;state.trainerClients=[];state.trainerClientsLoaded=false;state.trainerClientsLoading=false;state.viewingClient=null;state.onboardingStep=null;state.onboardingRole=null;const generation=++authVersion;
   state.mode='firebase';state.repo=createRepository(service);const repo=state.repo;
   state.connected=true;state.authRestoring=false;state.initialized=false;state.connectionError='';if(state.cached?.uid!==repo.uid){dropCache();state.data=emptyData();}localError='';remember();render();
   try{
@@ -439,7 +495,7 @@ async function restoreFirebaseOnce(){
     if(!service.auth.currentUser&&state.cached){dropCache();state.data=emptyData();state.accountProfile={};}
     authWatch=service.authSDK.onAuthStateChanged(service.auth,user=>{
       if(state.mode!=='firebase')return;
-      if(!user){dropCache();resumeRetry.reset();state.retrySession=null;liveSync.stop();clearOwnerDialogs();++authVersion;state.connected=false;state.initialized=false;state.repo=null;state.data=emptyData();state.accountProfile={};clearTimeout(expiryTimer);state.localPending=0;render();}
+      if(!user){dropCache();resumeRetry.reset();state.retrySession=null;liveSync.stop();clearOwnerDialogs();stopOnboardingDemo();++authVersion;state.connected=false;state.initialized=false;state.repo=null;state.data=emptyData();state.accountProfile={};state.onboardingStep=null;state.onboardingRole=null;clearTimeout(expiryTimer);state.localPending=0;render();}
       else if(state.repo?.uid!==user.uid){activateFirebase(service).catch(e=>{if(e.code==='auth/session-expired')expireSession();else{state.connectionError=e.message;render();toast(e.message,true);}});}
     });
     if(service.auth.currentUser&&state.mode==='firebase'&&state.repo?.uid!==service.auth.currentUser.uid)await activateFirebase(service);
@@ -467,8 +523,44 @@ async function ensureRange(from){const repo=state.repo;if(!repo?.ensureRange)ret
 function ensureDashboardRange(){const t=state.dashboardDate||today();return ensureRange(shiftDate(t,1-DASHBOARD_DAYS));}
 async function exportData(){if(state.repo?.loadAll){const repo=state.repo,all=await repo.loadAll();if(state.repo===repo)state.data=all;}const data=Object.fromEntries(Object.keys(SCHEMAS).map(t=>[t,state.data[t].map(r=>cleanRecord(t,r))]));data.Archive=(state.data.Archive||[]).map(r=>cleanRecord('Archive',r));const blob=new Blob([JSON.stringify({app:'GymBro Web',version:2,mode:state.mode,exported_at:new Date().toISOString(),timezone:'Asia/Ho_Chi_Minh',data},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='gymbro-'+state.mode+'-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
-const READ_ONLY_SAFE_ACTIONS=new Set(['retry-connect','firebase-login','firebase-login-anyway','copy-link','disconnect','close-editor','cancel-confirm','chart-day','week-prev','week-next','week-today','cal-prev','cal-next','cal-today','cal-day','cal-log','account-view','account-settings','account-admin','account-refresh','dashboard-shift','dashboard-today','dashboard-pick-date','day-prev','day-next','view-workout-day','export','trainer-refresh-clients','trainer-open-client','exit-client-view','note-open','note-edit','note-delete','note-cancel']);
-async function action(el){const a=el.dataset.action;if(el.closest('.account-menu'))state.accountOpen=false;if(state.busy&&a!=='cancel-confirm')return;if(['local','demo'].includes(a))throw Error('Cần đăng nhập Firebase để sử dụng.');if(!READ_ONLY_SAFE_ACTIONS.has(a)){if(!writable({profile:['new-profile','estimate-energy','admin-refresh','admin-owner'].includes(a)||el.closest('#entry-form')&&editorContext?.table==='WebProfile'}))return;}
+const READ_ONLY_SAFE_ACTIONS=new Set(['retry-connect','firebase-login','firebase-login-anyway','copy-link','disconnect','close-editor','cancel-confirm','chart-day','week-prev','week-next','week-today','cal-prev','cal-next','cal-today','cal-day','cal-log','account-view','account-settings','account-admin','account-refresh','dashboard-shift','dashboard-today','dashboard-pick-date','day-prev','day-next','view-workout-day','export','trainer-refresh-clients','trainer-open-client','exit-client-view','note-open','note-edit','note-delete','note-cancel','onboard-select-role','onboard-back-role','onboard-skip-profile','onboard-demo-step','onboard-demo-toggle','onboard-demo-replay']);
+async function action(el){const a=el.dataset.action;if(el.closest('.account-menu'))state.accountOpen=false;if(state.busy&&a!=='cancel-confirm')return;if(['local','demo'].includes(a))throw Error('Cần đăng nhập Firebase để sử dụng.');if(!READ_ONLY_SAFE_ACTIONS.has(a)){if(!writable({profile:['new-profile','estimate-energy','admin-refresh','admin-owner','onboard-confirm-role','settings-switch-role'].includes(a)||el.closest('#entry-form')&&editorContext?.table==='WebProfile'}))return;}
+  if(a==='onboard-select-role'){state.onboardingRole=el.dataset.role==='trainer'?'trainer':'client';return render();}
+  if(a==='onboard-back-role'){state.onboardingStep=1;return render();}
+  if(a==='onboard-skip-profile'){markProfileSkipped(localStorage,state.repo?.uid);stopOnboardingDemo();return render();}
+  if(a==='onboard-demo-step'){onboardingDemoPlayer?.goTo(Number(el.dataset.step));return;}
+  if(a==='onboard-demo-toggle'){onboardingDemoPlayer?.toggle();return;}
+  if(a==='onboard-demo-replay'){onboardingDemoPlayer?.replay();return;}
+  if(a==='onboard-confirm-role'){
+    const repo=state.repo;
+    if(!canChooseOwnRole(repo))return;
+    const role=defaultOnboardingRole(repo,state.onboardingRole);
+    state.busy=true;render();
+    try{
+      await repo.setOwnRole(role);
+      if(state.repo!==repo)return;
+      state.onboardingRole=role;state.onboardingStep=2;
+      state.trainerClients=[];state.trainerClientsLoaded=false;state.trainerClientsLoading=false;
+      if(repo.isTrainer&&typeof repo.listClients==='function')void loadTrainerClients({force:true});
+    }catch(e){if(state.repo===repo)toast(firebaseError(e),true);}
+    finally{state.busy=false;if(state.repo===repo)render();}
+    return;
+  }
+  if(a==='settings-switch-role'){
+    const repo=state.repo,targetRole=el.dataset.role==='trainer'?'trainer':'client';
+    if(!canSwitchOwnRoleInSettings(repo)||repo.role===targetRole)return;
+    const copy=roleSwitchConfirmCopy(targetRole);
+    return ask(copy.title,copy.message,copy.actionText,async()=>{
+      if(state.repo!==repo||!canSwitchOwnRoleInSettings(repo))return;
+      await repo.setOwnRole(targetRole);
+      if(state.repo!==repo)return;
+      state.onboardingRole=targetRole;
+      state.trainerClients=[];state.trainerClientsLoaded=false;state.trainerClientsLoading=false;
+      if(repo.isTrainer&&typeof repo.listClients==='function')void loadTrainerClients({force:true});
+      render();
+      toast(targetRole==='trainer'?'Đã chuyển sang vai trò Huấn luyện viên.':'Đã chuyển sang vai trò Học viên.');
+    },copy.danger);
+  }
   if(a==='retry-connect'){toast('Đang kết nối lại…');return resumeFirebase();}
   if(a==='view-workout-day'){state.date=el.dataset.date||today();location.hash='gym';return;}
   if(a==='dashboard-shift'){try{state.dashboardDate=chooseDashboardDate(shiftDate(state.dashboardDate||today(),Number(el.dataset.days)),today(),{allowFuture:canWriteNotes()});}catch(e){return toast(e.message,true);}render({resetChart:true});return ensureDashboardRange();}
@@ -567,10 +659,10 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
       await load();pendingImport=null;render();toast(`Đã nhập ${result.inserted} mục; bỏ qua ${result.skipped} mục đã có.`);
     });
   }
-  if(a==='disconnect'){++authVersion;resumeRetry.reset();state.retrySession=null;dropCache();clearOwnerDialogs();state.trainerClients=[];state.trainerClientsLoaded=false;state.trainerClientsLoading=false;state.viewingClient=null;state.adminLoaded=false;adminUsers=[];await logoutFirebase();++authVersion;setRepo('firebase');state.initialized=false;state.authRestoring=false;state.data=emptyData();state.connectionError='';render();toast('Đã đăng xuất.');return;}
+  if(a==='disconnect'){++authVersion;resumeRetry.reset();state.retrySession=null;dropCache();clearOwnerDialogs();stopOnboardingDemo();state.trainerClients=[];state.trainerClientsLoaded=false;state.trainerClientsLoading=false;state.viewingClient=null;state.adminLoaded=false;state.onboardingStep=null;state.onboardingRole=null;adminUsers=[];await logoutFirebase();++authVersion;setRepo('firebase');state.initialized=false;state.authRestoring=false;state.data=emptyData();state.connectionError='';render();toast('Đã đăng xuất.');return;}
   if(a==='repeat'){
     if(!writable())return;const rows=active(state.data.WebWorkouts).filter(r=>r.kind!=='rest'&&r.date<state.date);const last=rows.map(r=>r.date).sort().at(-1);if(!last)return toast('Chưa có buổi tập trước ngày đang chọn để lặp lại.',true);const list=rows.filter(r=>r.date===last);const plans=list.map(r=>({...r,id:uid(),date:state.date,created_at:new Date().toISOString(),updated_at:new Date().toISOString(),deleted:false,kcal_burned_est:'',kcal_estimation_notes:'',_row:undefined,_revision:undefined,_originalUpdatedAt:undefined}));
-    return ask('Lặp buổi tập gần nhất?',`Sao chép ${list.length} bài từ ${dateLabel(last)} sang ${dateLabel(state.date)} với số kg và reps cũ. Dùng khi bạn đã hoàn thành buổi tập; có thể sửa từng bài sau đó.`, 'Ghi lại buổi tập',async()=>{const fresh=await state.repo.load();if(active(fresh.WebWorkouts).some(r=>r.date===state.date&&r.kind==='rest'))throw Error('Ngày đang chọn được đánh dấu nghỉ. Hãy sửa mục ngày nghỉ trước.');for(const r of estimateWorkoutBatch(plans,{weight:workoutWeight(fresh.WebProfile,state.date)}))await state.repo.save('WebWorkouts',r);await load();render();toast('Đã sao chép buổi tập.');});
+    return ask('Lặp buổi tập gần nhất?',`Sao chép ${list.length} bài từ ${dateLabel(last)} sang ${dateLabel(state.date)} với số kg và reps cũ. Dùng khi bạn đã hoàn thành buổi tập; có thể sửa từng bài sau đó.`, 'Ghi lại buổi tập',async()=>{const fresh=await state.repo.load();if(active(fresh.WebWorkouts).some(r=>r.date===state.date&&r.kind==='rest'))throw Error('Ngày đang chọn được đánh dấu nghỉ. Hãy sửa mục ngày nghỉ trước.');const w=workoutWeight(fresh.WebProfile,state.date),toSave=w?estimateWorkoutBatch(plans,{weight:w}):plans;for(const r of toSave)await state.repo.save('WebWorkouts',r);await load();render();toast('Đã sao chép buổi tập.');});
   }
   if(a==='upload-local'){
     if(!writable())return;if(state.repo.ownerUid!==state.repo.uid)throw Error('Quay về dữ liệu của mình trước khi chuyển log.');const local=await new LocalRepository(localStorage).load();const bundle=validateBundle({app:'GymBro Web',version:2,data:local});
