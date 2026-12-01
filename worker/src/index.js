@@ -55,6 +55,16 @@ export async function handle(request, env, { fetchImpl = fetch, now = Date.now()
     const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
     const user = await verifyIdToken(token, { projectId: env.FIREBASE_PROJECT_ID, adminEmail: env.ADMIN_EMAIL, fetchImpl, now });
     const db = env.DB;
+
+    if (path === '/v1/me/role' && request.method === 'POST') {
+      if (user.admin) throw forbidden('Vai trò admin được xác định từ tài khoản Google đã xác minh.');
+      const role = (await readJson(request))?.role;
+      if (!['client', 'trainer'].includes(role)) throw new StoreError('Vai trò không hợp lệ.');
+      await registerUser(db, user);
+      await setUserRole(db, user.uid, role);
+      return json({ ok: true, role }, 200, headers);
+    }
+
     const storedRole = await userRole(db, user.uid);
     const role = user.admin ? 'admin' : storedRole;
 

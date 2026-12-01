@@ -1472,3 +1472,80 @@ body:has(.floating-log-actions):not(:has(.day-row .floating-log-actions)) .scrol
   .admin-control select{width:100%;max-width:none}
   .log-notes{margin-left:0}
 }
+
+/* Onboarding: role choice, animated profile guide, dashboard reminder, settings role switcher */
+.onboarding-card{max-width:640px}
+.role-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0}
+.role-choice{display:flex;flex-direction:column;align-items:flex-start;gap:8px;width:100%;min-height:44px;padding:16px;border:1.5px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);text-align:left;cursor:pointer;min-width:0}
+.role-choice:hover{border-color:var(--line-strong);background:var(--surface-2)}
+.role-choice.selected{border-color:var(--accent);background:var(--accent-tint);box-shadow:0 0 0 1px var(--accent)}
+.role-choice.compact{padding:14px}
+.role-choice-head{display:flex;align-items:center;gap:10px;width:100%;min-width:0}
+.role-choice-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--surface);border:1px solid var(--line);color:var(--accent);flex-shrink:0}
+.role-choice.selected .role-choice-icon{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.role-choice-icon svg{width:18px;height:18px}
+.role-choice-title{font-size:17px;font-weight:700;line-height:1.25;min-width:0;overflow-wrap:anywhere}
+.role-choice-check{margin-left:auto;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;border:1.5px solid var(--line-strong);color:var(--accent-ink);flex-shrink:0}
+.role-choice.selected .role-choice-check{background:var(--accent);border-color:var(--accent)}
+.role-choice-check svg{width:13px;height:13px}
+.role-active-chip{margin-left:auto;background:var(--accent);color:var(--accent-ink);font-weight:600;padding:3px 8px;font-size:12px;white-space:nowrap}
+.role-choice-desc{margin:0;font-size:14px;line-height:1.5;color:var(--muted)}
+.role-choice-note{display:block;font-size:12.5px;line-height:1.45;color:var(--accent);font-weight:600}
+.settings-role-grid{margin:4px 0 0}
+.onboarding-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:16px 0 10px}
+.onboarding-actions .button{min-height:46px}
+.onboarding-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:8px;padding-top:10px;border-top:1px solid var(--line)}
+
+/* Profile reminder on Hôm nay when profile was skipped */
+.profile-reminder{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;padding:14px 18px;margin-bottom:18px;background:var(--warn-bg);border-color:color-mix(in srgb,var(--gym) 45%,var(--line))}
+.profile-reminder-body{min-width:0;flex:1 1 220px}
+.profile-reminder-body strong{display:block;font-size:15px;line-height:1.4;color:var(--warn-text)}
+.profile-reminder-body .form-note{margin:3px 0 0;color:var(--warn-text);opacity:.9;font-size:13.5px}
+.profile-reminder .button{min-height:44px;flex-shrink:0}
+
+/* Animated profile guide (reuses .demo-* classes and keyframes) */
+.onboarding-demo{margin:14px 0 6px}
+.onboarding-demo .demo-controls{flex-wrap:wrap}
+.onboarding-demo .demo-dot,.onboarding-demo .demo-control-btn{min-width:44px;min-height:44px}
+@media (prefers-reduced-motion:reduce){
+  .onboarding-demo .demo-actions{display:none}
+}
+.onb-mini-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.onb-mini-field{display:flex;flex-direction:column;gap:2px;padding:7px 9px;border:1px solid var(--line);border-radius:9px;background:var(--bg);min-width:0}
+.onb-mini-field.ok{background:var(--ok-tint);border-color:color-mix(in srgb,var(--ok) 35%,transparent)}
+.onb-mini-field span{font-size:10.5px;color:var(--muted);line-height:1.25}
+.onb-mini-field strong{font-size:13px;font-weight:700;color:var(--ink);line-height:1.3;overflow-wrap:anywhere}
+.onb-mini-field.ok strong{color:var(--ok)}
+.onb-mini-chips{display:flex;flex-wrap:wrap;gap:6px}
+
+@media (prefers-reduced-motion:no-preference){
+  .role-choice{transition:border-color .15s,background-color .15s,box-shadow .15s}
+  .onboarding-demo-stage[data-scene="1"] .onb-tap-1{animation:onb-tap-fields 3.2s ease-out both}
+  .onboarding-demo-stage[data-scene="1"] .onb-tap-1::after{animation:onb-ripple-fields 3.2s ease-out both}
+  .onboarding-demo-stage[data-scene="1"] .onb-s1-a{animation:onb-val-a 3.2s ease-out both}
+  .onboarding-demo-stage[data-scene="1"] .onb-s1-b{animation:onb-val-b 3.2s ease-out both}
+  .onboarding-demo-stage[data-scene="2"] .onb-tap-2{animation:demo-tap-1 3.4s ease-out both}
+  .onboarding-demo-stage[data-scene="2"] .onb-tap-2::after{animation:demo-ripple-1 3.4s ease-out both}
+  .onboarding-demo-stage[data-scene="2"] .onb-s2-btn{animation:demo-press-1 3.4s ease-out both}
+  .onboarding-demo-stage[data-scene="2"] .onb-s2-res{animation:demo-pop-1 3.4s ease-out both}
+  .onboarding-demo-stage[data-scene="3"] .onb-tap-3{animation:onb-tap-fields 3.2s ease-out both}
+  .onboarding-demo-stage[data-scene="3"] .onb-tap-3::after{animation:onb-ripple-fields 3.2s ease-out both}
+  .onboarding-demo-stage[data-scene="3"] .onb-s3-a{animation:onb-val-a 3.2s ease-out both}
+  .onboarding-demo-stage[data-scene="3"] .onb-s3-b{animation:onb-val-b 3.2s ease-out both}
+  .onboarding-demo-stage[data-scene="4"] .onb-tap-4{animation:onb-tap-save 3.2s ease-out both}
+  .onboarding-demo-stage[data-scene="4"] .onb-tap-4::after{animation:demo-ripple-1 3.2s ease-out both}
+  .onboarding-demo-stage[data-scene="4"] .onb-s4-save{animation:demo-press-1 3.2s ease-out both}
+  .onboarding-demo-stage[data-scene="4"] .onb-s4-done{animation:demo-pop-1 3.2s ease-out both}
+}
+@keyframes onb-tap-fields{0%{left:50%;top:82%;opacity:0}10%{opacity:1}20%{left:30%;top:58%;transform:translate(-50%,-50%) scale(1)}26%{left:30%;top:58%;transform:translate(-50%,-50%) scale(.84)}34%{left:30%;top:58%;transform:translate(-50%,-50%) scale(1)}50%{left:70%;top:58%;transform:translate(-50%,-50%) scale(1)}56%{left:70%;top:58%;transform:translate(-50%,-50%) scale(.84)}64%{left:70%;top:58%;transform:translate(-50%,-50%) scale(1);opacity:1}78%,100%{left:70%;top:58%;opacity:0}}
+@keyframes onb-ripple-fields{0%,22%{opacity:0;transform:scale(.8)}28%{opacity:.75;transform:scale(1.1)}38%,52%{opacity:0;transform:scale(.8)}58%{opacity:.75;transform:scale(1.1)}70%,100%{opacity:0;transform:scale(1.9)}}
+@keyframes onb-val-a{0%,24%{opacity:0;transform:translateY(4px)}36%,100%{opacity:1;transform:translateY(0)}}
+@keyframes onb-val-b{0%,54%{opacity:0;transform:translateY(4px)}66%,100%{opacity:1;transform:translateY(0)}}
+@keyframes onb-tap-save{0%{left:72%;top:82%;opacity:0}12%{opacity:1}24%{left:31%;top:66%;transform:translate(-50%,-50%) scale(1)}30%{left:31%;top:66%;transform:translate(-50%,-50%) scale(.84)}38%{left:31%;top:66%;transform:translate(-50%,-50%) scale(1);opacity:1}55%,100%{left:31%;top:66%;opacity:0}}
+
+@media (max-width:620px){
+  .role-grid{grid-template-columns:1fr}
+  .onboarding-actions{flex-direction:column;align-items:stretch}
+  .onboarding-actions .button{width:100%}
+  .profile-reminder .button{width:100%}
+}
