@@ -57,6 +57,54 @@ function assertForbidden(result) {
   assert.equal(result.body.code, 'forbidden');
 }
 
+test('self role selection registers the caller and validates the role', async () => {
+  const e = env(), tok = await token();
+  const choose = body => call(e, 'POST', '/v1/me/role', { tok, body });
+  assert.equal((await choose({ role: 'admin' })).status, 400);
+  assert.equal((await choose({})).status, 400);
+  assert.equal((await call(e, 'POST', '/v1/me/role', { body: { role: 'trainer' } })).status, 401);
+  const admin = await token({ sub: 'admin', email: ADMIN });
+  assertForbidden(await call(e, 'POST', '/v1/me/role', { tok: admin, body: { role: 'trainer' } }));
+  assert.equal(e.DB.db.prepare('SELECT count(*) AS count FROM users').get().count, 0);
+
+  const result = await choose({ role: 'trainer', uid: 'another-user' });
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body, { ok: true, role: 'trainer' });
+  const users = (await call(e, 'GET', '/v1/admin/users', { tok: admin })).body.users;
+  assert.deepEqual(users.map(({ uid, email, role }) => ({ uid, email, role })), [
+    { uid: 'user-a', email: 'a@example.com', role: 'trainer' }
+  ]);
+});
+
+test('switching your own role clears assignments and a new trainer needs an admin assignment to read client data', async () => {
+  const { run, role, assign } = await roleFixture();
+  assert.equal((await role('coach', 'trainer')).status, 200);
+  assert.equal((await assign('client', 'coach')).status, 200);
+  const items = [{ record: meal('m1', '2026-10-30') }];
+  assert.equal((await run('otherClient', 'POST', 'records', { kind: 'WebMeals', items })).status, 200);
+
+  const choose = role => run('client', 'POST', 'me/role', { role });
+  const clients = actor => run(actor, 'GET', 'trainer/clients');
+  const readOther = () => run('client', 'GET', 'records?kind=WebMeals&owner=otherClient');
+  const promoted = await choose('trainer');
+  assert.equal(promoted.status, 200);
+  assert.deepEqual(promoted.body, { ok: true, role: 'trainer' });
+  assert.deepEqual((await clients('coach')).body.clients, []);
+  assert.deepEqual((await clients('client')).body.clients, []);
+  assertForbidden(await readOther());
+
+  assert.equal((await assign('otherClient', 'client')).status, 200);
+  assert.deepEqual((await readOther()).body.rows.map(row => row.id), ['m1']);
+  const demoted = await choose('client');
+  assert.equal(demoted.status, 200);
+  assert.deepEqual(demoted.body, { ok: true, role: 'client' });
+  assert.equal((await run('client', 'POST', 'me')).body.role, 'client');
+  assertForbidden(await readOther());
+  assert.equal((await choose('trainer')).status, 200);
+  assert.deepEqual((await clients('client')).body.clients, []);
+  assertForbidden(await readOther());
+});
+
 test('directory roles default to client and only admins can manage trainer assignments', async () => {
   const { e, run, initial, role, assign } = await roleFixture();
   assert.deepEqual(initial.client, { uid: 'client', email: 'client@example.com', admin: false, role: 'client' });
