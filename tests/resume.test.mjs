@@ -51,7 +51,7 @@ test('failed resumes back off while visible and cancel on success, hide or logou
 test('cached initial load failures schedule retry and dialog close is wired for all dialogs',async()=>{
  const {context,state,timers}=setup();state.initialized=false;state.cached={};
  context.activateFirebase=async()=>{throw Error('offline');};await context.resume();assert.equal(timers[0].ms,5000);
- assert.match(app,/for\(const id of \['#editor','#confirm-dialog'\]\).*addEventListener\('close',\(\)=>resumeRetry\.closed\(\)/);
+ assert.match(app,/for\(const id of \['#editor','#note-dialog','#confirm-dialog'\]\)\$\(id\)\?\.addEventListener\('close',\(\)=>resumeRetry\.closed\(\)/);
  assert.match(app,/\$\('#quick-dialog'\)\?\.addEventListener\('close',\(\)=>resumeRetry\.closed\(\)/);
  assert.match(app,/if\(a==='retry-connect'\)\{toast\([^)]*\);return resumeFirebase\(\);\}/);
 });
