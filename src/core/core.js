@@ -6,7 +6,7 @@ export const SCHEMAS = {
 };
 export const MEALS = { breakfast:'Bữa sáng', lunch:'Bữa trưa', dinner:'Bữa tối', snack:'Bữa phụ' };
 export const KINDS = { strength:'Tạ ngoài', assisted:'Có trợ lực', bodyweight:'Trọng lượng cơ thể', cardio:'Cardio', rest:'Ngày nghỉ' };
-export const EXERCISES = ['Kneeling easy chin-up','Lat pulldown','Reverse grip lat pulldown','Seated cable row','Incline bench press','Chest press','Dumbbell shoulder press','Cable shoulder press','Lateral raise','Biceps curl','Cable biceps curl','Triceps pushdown','Leg press','Leg curl','Leg extension','Squat','Steep walking','Đi bộ','Đạp xe','Bắn cung','Roman chair (lưng dưới)'];
+export const EXERCISES = ['Kneeling easy chin-up','Lat pulldown','Reverse grip lat pulldown','Seated cable row','Incline bench press','Chest press','Machine chest fly','Reverse pec deck fly','Hex press','Incline hex press','Standing high-to-low chest fly','Dumbbell shoulder press','Cable shoulder press','Lateral raise','Biceps curl','Cable biceps curl','Triceps pushdown','Leg press','Leg curl','Leg extension','Squat','Steep walking','Đi bộ','Đạp xe','Bắn cung','Roman chair (lưng dưới)'];
 export const uid = () => globalThis.crypto.randomUUID();
 export const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:TIMEZONE,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 export function shiftDate(date, days) { const d=new Date(date+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+days); return d.toISOString().slice(0,10); }
@@ -15,7 +15,27 @@ export const num = v => v === '' || v == null || typeof v === 'boolean' ? null :
 export const active = rows => rows.filter(r=>r.deleted !== true && String(r.deleted).toLowerCase()!=='true');
 export function setsOf(row) { try { const s=JSON.parse(row.sets_json||'[]'); return Array.isArray(s)?s.filter(x=>x&&typeof x==='object'):[]; } catch { return []; } }
 export const norm = s => String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/đ/g,'d').replace(/[^a-z0-9]+/g,' ').trim();
-export const sameExercise = (a,b) => norm(a)===norm(b);
+const EXERCISE_ALIASES=new Map([
+  ['pec deck','Machine chest fly'],
+  ['pec deck fly','Machine chest fly'],
+  ['reverse pec deck','Reverse pec deck fly'],
+  ['reverse fly','Reverse pec deck fly'],
+  ['squeeze press','Hex press'],
+  ['ep nguc giua','Hex press'],
+  ['incline squeeze press','Incline hex press'],
+  ['cable fly','Standing high-to-low chest fly'],
+  ['high to low cable fly','Standing high-to-low chest fly']
+]);
+// Preserve the parser's existing write-time aliases. Use the broader key for display and lookup.
+export const exerciseName=name=>EXERCISE_ALIASES.get(norm(name))??name;
+const compactExerciseKey=name=>norm(name).replace(/(?:flyes|flys|flye|flies)\b/g,'fly').replace(/ /g,'');
+const EXERCISE_KEY_ALIASES=new Map([...EXERCISE_ALIASES,['pull down','Lat pulldown']]
+  .map(([alias,name])=>[compactExerciseKey(alias),compactExerciseKey(name)]));
+export function exerciseKey(name){
+  const key=compactExerciseKey(name);
+  return EXERCISE_KEY_ALIASES.get(key)??key;
+}
+export const sameExercise = (a,b) => exerciseKey(a)===exerciseKey(b);
 export function nutrition(rows) {
   const entries=active(rows).filter(r=>String(r.skipped).toLowerCase()!=='true');
   const sum = field => entries.reduce((s,r)=>s+(num(r[field])??0),0);
@@ -69,7 +89,8 @@ export function demoData() {
 
 export class LocalRepository {
   constructor(storage,key='gymbro.v1.local') { this.storage=storage; this.key=key; }
-  async load() { const raw=this.storage.getItem(this.key); if(!raw)return emptyData(); let d; try{ d=JSON.parse(raw); }catch{throw Error('Dữ liệu trên thiết bị bị lỗi. Hãy xuất bản sao trước khi xử lý.');} if(!d||Object.keys(SCHEMAS).some(t=>!Array.isArray(d[t])))throw Error('Cấu trúc dữ liệu lưu trên thiết bị không hợp lệ.'); return d; }
+  read() { const raw=this.storage.getItem(this.key); if(!raw)return null; let d; try{ d=JSON.parse(raw); }catch{throw Error('Dữ liệu trên thiết bị bị lỗi. Hãy xuất bản sao trước khi xử lý.');} if(!d||Object.keys(SCHEMAS).some(t=>!Array.isArray(d[t])))throw Error('Cấu trúc dữ liệu lưu trên thiết bị không hợp lệ.'); return d; }
+  async load() { return this.read()??emptyData(); }
   async save(table,record){return this.saveMany(table,[record]);}
   async saveMany(table,records){const d=await this.load();for(const r of records){validateRecord(table,r);const i=d[table].findIndex(x=>x.id===r.id),expected=r._originalUpdatedAt??r._revision;if(i>=0&&expected&&d[table][i].updated_at!==expected)throw Error('Mục này đã thay đổi. Làm mới trước khi sửa.');const clean={...r};delete clean._revision;delete clean._originalUpdatedAt;if(i<0)d[table].push(clean);else d[table][i]=clean;}try{this.storage.setItem(this.key,JSON.stringify(d));}catch{throw Error('Không lưu được trên thiết bị. Có thể bộ nhớ đã đầy hoặc bị chặn.');}}
 }

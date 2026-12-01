@@ -1,7 +1,7 @@
 // Month calendar for the Nhật ký page: per-day intake vs kcal target, workout kcal and
 // protein progress, plus month insights that compare patterns instead of listing numbers.
-import {active,num,today,workoutSummary} from '../core/core.js';
-import {dayEnergy} from './dashboard.js';
+import {active,MEALS,num,setsOf,shiftDate,today,workoutSummary} from '../core/core.js';
+import {dayEnergy,macroProgress} from './dashboard.js';
 
 export const KCAL_BAND=0.10; // within ±10% of the kcal target counts as on target
 const WEEK=['T2','T3','T4','T5','T6','T7','CN'];
@@ -25,12 +25,124 @@ export function kcalStatus(intake,target){
   const r=intake/target;return r<1-KCAL_BAND?'under':r>1+KCAL_BAND?'over':'on';
 }
 
-// One entry per date of the month, with targets applied.
+const DATE_KEY=/^\d{4}-\d{2}-\d{2}$/;
+const WEEK_KEY=/^(\d{4})-W(0[1-9]|[1-4]\d|5[0-3])$/;
+const WEEK_MS=7*24*60*60*1000;
+const utcNoon=date=>Date.parse(date+'T12:00:00Z');
+const dayMonth=date=>`${date.slice(8)}/${date.slice(5,7)}`;
+const firstMonday=year=>{
+  const jan4=`${year}-01-04`;
+  return shiftDate(jan4,-weekdayIndex(jan4));
+};
+
+export function isoWeek(date){
+  if(typeof date!=='string'||!DATE_KEY.test(date)||!Number.isFinite(utcNoon(date))||shiftDate(date,0)!==date)return null;
+  const weekday=weekdayIndex(date);
+  const thursday=shiftDate(date,3-weekday),monday=shiftDate(date,-weekday),sunday=shiftDate(date,6-weekday);
+  if(![thursday,monday,sunday].every(d=>DATE_KEY.test(d)))return null;
+  const year=thursday.slice(0,4);
+  const week=1+(utcNoon(monday)-utcNoon(firstMonday(year)))/WEEK_MS;
+  return {year:Number(year),week,monday,sunday};
+}
+
+export function weekKey(date){
+  const w=isoWeek(date);
+  return w?`${String(w.year).padStart(4,'0')}-W${String(w.week).padStart(2,'0')}`:null;
+}
+
+export function weekMonday(key){
+  const match=typeof key==='string'&&WEEK_KEY.exec(key);
+  if(!match)return null;
+  const monday=shiftDate(firstMonday(match[1]),(Number(match[2])-1)*7);
+  return weekKey(monday)===key?monday:null;
+}
+
+export function validWeek(key){return weekMonday(key)!==null;}
+
+export function shiftWeek(key,n){
+  const monday=weekMonday(key);
+  if(!monday||!Number.isSafeInteger(n))return null;
+  const shifted=new Date(utcNoon(monday)+n*WEEK_MS);
+  return Number.isFinite(shifted.getTime())?weekKey(shifted.toISOString().slice(0,10)):null;
+}
+
+export function weekDates(key){
+  const monday=weekMonday(key);
+  return monday?Array.from({length:7},(_,i)=>shiftDate(monday,i)):[];
+}
+
+export function weekLabel(key){
+  const monday=weekMonday(key);
+  if(!monday)return '';
+  const sunday=shiftDate(monday,6);
+  const start=dayMonth(monday)+(monday.slice(0,4)===sunday.slice(0,4)?'':`/${monday.slice(0,4)}`);
+  return `Tuần ${Number(key.slice(6))} · ${start} – ${dayMonth(sunday)}/${sunday.slice(0,4)}`;
+}
+
+const MEAL_ORDER=Object.keys(MEALS);
+const knownAmount=value=>{
+  const amount=num(value);
+  return amount!==null&&amount>=0?amount:null;
+};
+
+function weekWorkout(row){
+  const sets=setsOf(row);
+  const load=set=>set.weight_kg??(row.kind==='assisted'?Infinity:0);
+  let bestSet=null;
+  for(const set of sets){
+    const candidate={weight_kg:knownAmount(set.weight_kg),reps:num(set.reps)};
+    if(!(candidate.reps>0))continue;
+    const betterLoad=bestSet&&(row.kind==='assisted'?load(candidate)<load(bestSet):load(candidate)>load(bestSet));
+    if(!bestSet||betterLoad||(load(candidate)===load(bestSet)&&candidate.reps>bestSet.reps))bestSet=candidate;
+  }
+  return {id:row.id,exercise:row.exercise,kind:row.kind,sets:sets.length,bestSet,
+    duration_min:knownAmount(row.duration_min),kcal_burned_est:knownAmount(row.kcal_burned_est)};
+}
+
+export function calendarWeek(data,key,{current=today(),profile={}}={}){
+  const dates=weekDates(key);
+  if(!dates.length)return [];
+  const index=rows=>{
+    const byDate=new Map(dates.map(date=>[date,[]]));
+    for(const row of active(rows||[]))byDate.get(row.date)?.push(row);
+    return byDate;
+  };
+  const mealsByDate=index(data.WebMeals),workoutsByDate=index(data.WebWorkouts);
+  return dates.map(date=>{
+    const mealRows=mealsByDate.get(date),workoutRows=workoutsByDate.get(date);
+    const items=macroProgress(mealRows,profile??{});
+    const totals=Object.fromEntries(items.map(({key,value})=>[key,value]));
+    const macros=Object.fromEntries(items.map(({key,value,target,percent,incomplete})=>[key,{value,target,pct:percent,incomplete}]));
+    const slots=new Map([...MEAL_ORDER,'other'].map(meal=>[meal,{meal,rows:[],skipped:false}]));
+    for(const row of mealRows){
+      const slot=slots.get(row.meal)||slots.get('other');
+      if(skipped(row)){slot.skipped=true;continue;}
+      slot.rows.push({id:row.id,food:row.food,portion:row.portion??'',meal:row.meal,
+        kcal:knownAmount(row.kcal),protein:knownAmount(row.protein),carbs:knownAmount(row.carbs),fat:knownAmount(row.fat)});
+    }
+    const meals=[...slots.values()].filter(slot=>slot.meal!=='other'||slot.rows.length||slot.skipped);
+    const training=workoutRows.filter(row=>row.kind!=='rest');
+    const {rest,burned}=dayEnergy([],workoutRows,date);
+    return {date,weekday:weekdayIndex(date),future:date>current,today:date===current,meals,
+      workouts:training.map(weekWorkout),rest,totals,macros,status:kcalStatus(totals.kcal,macros.kcal.target),burned};
+  });
+}
+
+// One entry per date of the month, with targets applied. Indexed by date in O(N) once.
 export function calendarMonth(data,month,{current=today(),kcalTarget=null,proteinTarget=null}={}){
-  const meals=active(data.WebMeals||[]).filter(r=>!skipped(r)),workouts=active(data.WebWorkouts||[]);
+  const prefix=month+'-',mealsByDate=new Map(),workoutsByDate=new Map();
+  for(const r of active(data.WebMeals||[])){
+    if(skipped(r)||!String(r.date||'').startsWith(prefix))continue;
+    let list=mealsByDate.get(r.date);if(!list){list=[];mealsByDate.set(r.date,list);}list.push(r);
+  }
+  for(const r of active(data.WebWorkouts||[])){
+    if(!String(r.date||'').startsWith(prefix))continue;
+    let list=workoutsByDate.get(r.date);if(!list){list=[];workoutsByDate.set(r.date,list);}list.push(r);
+  }
   const kt=num(kcalTarget)>0?num(kcalTarget):null,pt=num(proteinTarget)>0?num(proteinTarget):null;
   return monthDates(month).map(date=>{
-    const e=dayEnergy(meals,workouts,date),training=workouts.filter(r=>r.date===date&&r.kind!=='rest');
+    const dayMeals=mealsByDate.get(date)||[],dayWorkouts=workoutsByDate.get(date)||[];
+    const e=dayEnergy(dayMeals,dayWorkouts,date),training=dayWorkouts.filter(r=>r.kind!=='rest');
     return {...e,sets:workoutSummary(training).sets,session:training.length>0,future:date>current,today:date===current,weekday:weekdayIndex(date),
       status:kcalStatus(e.intake,kt),intakePct:kt&&e.intake!==null?e.intake/kt*100:null,proteinPct:pt&&e.protein!==null?e.protein/pt*100:null,proteinHit:pt&&e.protein!==null?e.protein>=pt:null};
   });
@@ -119,4 +231,106 @@ export function renderDayHeadline(d,{kcalTarget=null,proteinTarget=null}={}){
   const item=(cls,label,value,sub)=>`<div class="cal-figure ${cls}"><small>${label}</small><strong>${value}</strong>${sub?`<span>${sub}</span>`:''}</div>`;
   const statusText={under:'thiếu',on:'đúng mục tiêu',over:'vượt',logged:'',none:''}[d.status];
   return `<div class="cal-figures">${item('intake k-'+d.status,'Ăn vào',d.intake===null?'—':format(d.intake)+(d.intakeIncomplete?'*':''),kt&&d.intake!==null?`/ ${format(kt)} kcal · ${format(d.intakePct)}% · ${statusText}`:'kcal')}${item('protein'+(d.proteinHit?' p-hit':''),'Protein',d.protein===null?'—':format(d.protein,1)+(d.proteinIncomplete?'*':''),pt&&d.protein!==null?`/ ${format(pt)} g · ${format(d.proteinPct)}%${d.proteinHit?' · đạt':''}`:'g')}${item('burn','Tập luyện',d.session?(d.burned?format(d.burned):'—'):d.rest?'Nghỉ':'—',d.session?`kcal ước tính · ${d.sets} set`:d.rest?'ngày nghỉ':'không tập')}</div>`;
+}
+
+const MEAL_SHORT={breakfast:'Sáng',lunch:'Trưa',dinner:'Tối',snack:'Phụ',other:'Khác'};
+const WEEK_MACROS=[
+  ['kcal','Kcal','Năng lượng','kcal',0],
+  ['protein','P','Protein','g',1],
+  ['carbs','C','Carbs','g',1],
+  ['fat','F','Chất béo','g',1],
+];
+
+function formatBestSet(w){
+  if(w.kind==='cardio')return w.duration_min!==null?`${format(w.duration_min,1)} phút`:'Cardio';
+  if(w.bestSet){
+    const {weight_kg,reps}=w.bestSet;
+    const load=weight_kg!==null&&weight_kg>0?`${format(weight_kg,1)}kg×${format(reps)}`:`${format(reps)} rep`;
+    return w.sets?`${w.sets}s · ${load}`:load;
+  }
+  return w.sets?`${w.sets} set`:'';
+}
+
+function renderMiniRing(key,shortLabel,fullLabel,unit,decimals,macro){
+  const m=macro||{value:null,target:null,pct:null,incomplete:false};
+  const hasTarget=m.target!==null&&m.target>0;
+  const pct=m.pct;
+  const fill=pct===null?0:Math.max(0,Math.min(100,pct));
+  const achieved=key==='protein'&&pct!==null&&pct>=100-1e-8;
+  const over=key!=='protein'&&pct!==null&&pct>100+1e-8;
+  const cls=['week-ring',key,!hasTarget?'no-target':'',achieved?'achieved':'',over?'over':'',m.value===null?'empty':''].filter(Boolean).join(' ');
+  const pctText=pct!==null?`${Math.round(pct)}%`:'—';
+  const ariaLabel=`${fullLabel}: ${m.value===null?'chưa có số liệu':`${format(m.value,decimals)} ${unit}`}${hasTarget?` / ${format(m.target,decimals)} ${unit}${pct!==null?` (${format(pct)}%)`:''}`:', chưa đặt mục tiêu'}${m.incomplete?', tổng chưa đầy đủ':''}`;
+  const arc=fill>0?`<circle class="week-ring-fill" cx="18" cy="18" r="14" pathLength="100" stroke-dasharray="${fill.toFixed(1)} 100"/>`:'';
+  return `<span class="${cls}" role="img" aria-label="${escape(ariaLabel)}"><span class="week-ring-dial"><svg viewBox="0 0 36 36" aria-hidden="true"><circle class="week-ring-track" cx="18" cy="18" r="14"/>${arc}</svg><span class="week-ring-pct">${pctText}</span></span><span class="week-ring-key">${shortLabel}</span></span>`;
+}
+
+function renderWeekTooltip(d){
+  const totals=WEEK_MACROS.map(([k,shortL,,unit,dec])=>{
+    const m=d.macros[k]||{value:null,target:null,pct:null,incomplete:false};
+    const val=m.value===null?'—':`${format(m.value,dec)} ${unit}`;
+    const tgt=m.target!==null?` / ${format(m.target,dec)}`:'';
+    const pct=m.pct!==null?` (${format(m.pct)}%)`:'';
+    const achieved=k==='protein'&&m.pct!==null&&m.pct>=100-1e-8;
+    const over=k!=='protein'&&m.pct!==null&&m.pct>100+1e-8;
+    return `<div class="week-tip-macro ${k}${achieved?' achieved':''}${over?' over':''}"><span>${shortL}</span><strong>${val}${tgt}${pct}</strong></div>`;
+  }).join('');
+  const anyIncomplete=Object.values(d.macros).some(m=>m?.incomplete);
+  const activeSlots=d.meals.filter(s=>s.rows.length||s.skipped);
+  const mealsHtml=activeSlots.length?activeSlots.map(slot=>{
+    const slotLabel=MEAL_SHORT[slot.meal]||'Khác';
+    const rowsHtml=slot.rows.map(r=>{
+      const parts=[
+        r.kcal!==null?`${format(r.kcal)} kcal`:null,
+        r.protein!==null?`P ${format(r.protein,1)}g`:null,
+        r.carbs!==null?`C ${format(r.carbs,1)}g`:null,
+        r.fat!==null?`F ${format(r.fat,1)}g`:null,
+      ].filter(Boolean).join(' · ')||'Chưa có số liệu';
+      return `<li><span class="week-tip-food">${escape(r.food||'Món không tên')}${r.portion?` <small>(${escape(r.portion)})</small>`:''}</span><small class="week-tip-macros">${parts}</small></li>`;
+    }).join('');
+    return `<div class="week-tip-slot"><div class="week-tip-slot-head"><strong>${slotLabel}</strong>${slot.skipped?'<span class="week-tag skipped">Bỏ bữa</span>':''}</div>${rowsHtml?`<ul class="week-tip-list">${rowsHtml}</ul>`:''}</div>`;
+  }).join(''):'<p class="week-tip-empty">Chưa ghi bữa ăn.</p>';
+  const workoutsHtml=d.workouts.length?`<ul class="week-tip-list">${d.workouts.map(w=>{
+    const details=[];
+    if(w.kind==='cardio'){
+      if(w.duration_min!==null)details.push(`${format(w.duration_min,1)} phút`);
+    }else{
+      if(w.sets)details.push(`${w.sets} set`);
+      if(w.bestSet){
+        const {weight_kg,reps}=w.bestSet;
+        details.push(weight_kg!==null&&weight_kg>0?`tốt nhất ${format(weight_kg,1)} kg${w.kind==='assisted'?' trợ lực':''} × ${format(reps)}`:`tốt nhất ${format(reps)} reps`);
+      }
+    }
+    if(w.kcal_burned_est!==null)details.push(`~${format(w.kcal_burned_est)} kcal`);
+    return `<li><span class="week-tip-food">${escape(w.exercise||'Bài tập')}</span>${details.length?`<small class="week-tip-macros">${escape(details.join(' · '))}</small>`:''}</li>`;
+  }).join('')}</ul>`:d.rest?'<p class="week-tip-empty">Ngày nghỉ.</p>':'<p class="week-tip-empty">Chưa ghi tập luyện.</p>';
+  const burnLine=d.burned!==null&&d.burned>0?`<p class="week-tip-burn">Tiêu hao tập ước tính: <strong>${format(d.burned)} kcal</strong></p>`:'';
+  return `<div class="week-tip" id="week-tip-${d.date}" role="region" tabindex="0" aria-label="Chi tiết ${WEEK[d.weekday]} ${dayMonth(d.date)}"><div class="week-tip-head"><strong>${WEEK[d.weekday]}, ${dayMonth(d.date)}/${d.date.slice(0,4)}</strong>${d.today?'<span class="week-tag today">Hôm nay</span>':''}</div><div class="week-tip-totals">${totals}</div>${anyIncomplete?'<p class="week-tip-warn">Tổng chưa đầy đủ (một số món thiếu số liệu).</p>':''}<div class="week-tip-sec"><p class="week-tip-label">Ăn uống</p>${mealsHtml}</div><div class="week-tip-sec"><p class="week-tip-label">Tập luyện</p>${workoutsHtml}${burnLine}</div></div>`;
+}
+
+export function renderWeek({key,days,current=today(),selected=null}){
+  const thisWeek=weekKey(current),canNext=Boolean(thisWeek&&key<thisWeek);
+  const nav=`<div class="cal-nav week-nav"><button type="button" class="icon-button" data-action="week-prev" aria-label="Tuần trước">‹</button><span class="week-label">${escape(weekLabel(key))}</span><button type="button" class="icon-button" data-action="week-next" aria-label="Tuần sau" ${canNext?'':'disabled'}>›</button>${thisWeek&&key!==thisWeek?'<button type="button" class="text-button" data-action="week-today">Tuần này</button>':''}</div>`;
+  const cols=days.map(d=>{
+    const missing=!d.future&&!d.today&&d.totals.kcal===null;
+    const pHit=d.macros.protein.pct!==null&&d.macros.protein.pct>=100-1e-8;
+    const cls=['week-day','k-'+d.status,d.today?'today':'',d.future?'future':'',missing?'missing':'',d.date===selected?'selected':'',pHit?'p-hit':''].filter(Boolean).join(' ');
+    const rings=WEEK_MACROS.map(([k,sl,fl,u,dec])=>renderMiniRing(k,sl,fl,u,dec,d.macros[k])).join('');
+    const activeSlots=d.meals.filter(s=>s.rows.length||s.skipped);
+    const mealsHtml=activeSlots.length?activeSlots.map(slot=>{
+      const slotName=MEAL_SHORT[slot.meal]||'Khác';
+      const shown=slot.rows.slice(0,2).map(r=>escape(r.food||'Món không tên')).join(', ');
+      const extra=slot.rows.length>2?` <span class="week-more">+${slot.rows.length-2}</span>`:'';
+      const skipTag=slot.skipped?'<span class="week-tag skipped">Bỏ bữa</span>':'';
+      return `<span class="week-meal-slot"><span class="week-slot-label">${slotName}</span><span class="week-meal-foods">${shown}${extra}${shown&&skipTag?' ':''}${skipTag}</span></span>`;
+    }).join(''):'<span class="week-empty">—</span>';
+    const workoutsHtml=d.workouts.length?d.workouts.slice(0,3).map(w=>{
+      const meta=formatBestSet(w);
+      return `<span class="week-workout-item"><span class="week-workout-name">${escape(w.exercise||'Bài tập')}</span>${meta?`<span class="week-workout-meta">${escape(meta)}</span>`:''}</span>`;
+    }).join('')+(d.workouts.length>3?`<span class="week-more">+${d.workouts.length-3} bài</span>`:''):d.rest?'<span class="week-tag rest">Nghỉ</span>':'<span class="week-empty">—</span>';
+    const tipTrigger=d.future?'':`<button type="button" class="week-tip-btn" aria-expanded="false" aria-controls="week-tip-${d.date}" aria-label="Xem chi tiết ${WEEK[d.weekday]} ${dayMonth(d.date)}">i</button>${renderWeekTooltip(d)}`;
+    const dateLabel=`${WEEK[d.weekday]}, ${dayMonth(d.date)}/${d.date.slice(0,4)}`;
+    return `<div class="week-col${d.future?' future':''}${d.today?' today':''}"><button type="button" class="${cls}" data-action="cal-day" data-date="${d.date}" ${d.future?'disabled':''} aria-pressed="${d.date===selected}" aria-label="${dateLabel}"${d.today?' aria-current="date"':''}><span class="week-day-head"><span class="week-day-name">${WEEK[d.weekday]}</span><span class="week-day-date">${dayMonth(d.date)}</span></span><span class="week-rings">${rings}</span><span class="week-meals">${mealsHtml}</span><span class="week-workouts">${workoutsHtml}</span></button>${tipTrigger}</div>`;
+  }).join('');
+  return `${nav}<div class="week-board" role="group" aria-label="${escape(weekLabel(key))}">${cols}</div>`;
 }

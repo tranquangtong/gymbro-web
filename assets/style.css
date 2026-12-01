@@ -1,3 +1,13 @@
+/* Compact bold fallback for Barlow Condensed display text. */
+@font-face{
+  font-family:'Barlow Condensed Fallback';
+  src:local('Arial Bold'),local('HelveticaNeue-Bold'),local('Roboto Bold'),local('Segoe UI Bold');
+  font-weight:600 700;
+  size-adjust:79%;
+  ascent-override:118%;
+  descent-override:24%;
+  line-gap-override:0%;
+}
 /* GymBro — "phấn & đĩa tạ". One token set; dark mode follows the device setting. */
 :root{
   color-scheme:light;
@@ -10,7 +20,7 @@
   --logo-bar:#1d2730;--logo-gym-stroke:#1d2730;
   --scrim:#1d273080;--shadow:0 18px 60px #1d27302e;
   --font-body:'Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',sans-serif;
-  --font-display:'Barlow Condensed','Be Vietnam Pro',system-ui,sans-serif;
+  --font-display:'Barlow Condensed','Barlow Condensed Fallback','Be Vietnam Pro',system-ui,sans-serif;
   --radius:14px;--radius-lg:20px;
   font-family:var(--font-body);font-size:16px;color:var(--ink);background:var(--bg);font-synthesis:none;-webkit-text-size-adjust:100%;
 }
@@ -58,7 +68,7 @@ h1,h2,h3{line-height:1.2}
 .nav-link svg{width:20px;height:20px}
 .nav-link:hover{background:var(--surface-2);color:var(--ink)}
 .nav-link.active{background:var(--surface-2);color:var(--ink);font-weight:600}
-.shell{margin-left:220px;min-height:100dvh}
+.shell{position:relative;margin-left:220px;min-height:100dvh}
 .topbar{height:60px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 32px;border-bottom:1px solid var(--line);background:var(--bg)}
 .breadcrumb{font-size:14px;color:var(--muted)}
 .breadcrumb span{margin:0 8px;color:var(--line-strong)}
@@ -539,8 +549,12 @@ dialog::backdrop{background:var(--scrim)}
 .estimate-warning{color:var(--warn-text);background:var(--warn-bg);padding:8px 10px;border-radius:8px}
 
 /* New release available */
-.update-banner{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:40;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 32px);padding:10px 12px 10px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:var(--shadow)}
+.update-banner{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:40;display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100vw - 32px);flex-wrap:wrap;padding:10px 12px 10px 16px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:var(--shadow)}
 @media (min-width:621px){.update-banner{bottom:24px}}
+@media (max-width:620px){
+  .update-banner{bottom:calc(140px + env(safe-area-inset-bottom))}
+  body:has(.floating-log-actions) .update-banner{bottom:calc(208px + env(safe-area-inset-bottom))}
+}
 .estimate-steps details.prompt-details{margin:8px 0 0}
 
 
@@ -882,7 +896,8 @@ dialog::backdrop{background:var(--scrim)}
   --gb-bg:linear-gradient(180deg,#ffffff1f,#ffffff0a);--gb-rim:inset 0 1px 0 #ffffff2e,inset 0 -1px 0 #0000002e,0 1px 2px #00000033;
   --gloss:linear-gradient(180deg,#ffffff47 0%,#ffffff14 42%,#ffffff00 60%,#00000024 100%);
 }}
-body{background:var(--ambient),var(--bg);background-attachment:fixed}
+body{background:transparent}
+body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--ambient)}
 .topbar{background:transparent}
 
 /* Cards */
@@ -892,7 +907,7 @@ body{background:var(--ambient),var(--bg);background-attachment:fixed}
 /* backdrop-filter gives each card its own stacking context, so a card with an open menu or
    macro popover is lifted above the cards after it; otherwise they would cover the overflow. */
 .card{position:relative}
-.card:has(.row-menu[open]),.card:has(.macro-dial.open),.card:has(.dial-trigger:focus-visible){z-index:20}
+.card:has(.row-menu[open]),.card:has(.macro-dial.open),.card:has(.dial-trigger:focus-visible),.card:has(.week-col.tip-open){z-index:20}
 @media (hover:hover){.card:has(.macro-dial:hover){z-index:20}}
 /* Small surfaces inside cards: glass tint and rim, no extra blur. */
 .chart-stat,.cal-notes,.cal-figure,.segmented{background:var(--gi-bg);box-shadow:var(--gi-rim)}
@@ -931,8 +946,8 @@ body{background:var(--ambient),var(--bg);background-attachment:fixed}
 
 /* Accessibility: users who ask for less transparency get solid surfaces. */
 @media (prefers-reduced-transparency:reduce){
-  body{background:var(--bg)}
-  .card,.sidebar{background:var(--surface)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+  body::before{display:none}
+  .card,.sidebar,.scroll-top{background:var(--surface)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
 }
 
 /* "Thêm món" / "Thêm bài tập" (Hôm nay, Ăn uống, Tập luyện): the #31 design, kept as is.
@@ -1267,3 +1282,149 @@ body{background:var(--ambient),var(--bg);background-attachment:fixed}
 
 /* Pausing the demo freezes its CSS animations too */
 .demo-stage.is-paused,.demo-stage.is-paused *,.demo-stage.is-paused ::before,.demo-stage.is-paused ::after{animation-play-state:paused!important}
+
+/* Off-screen rendering deferral for long lists and below-the-fold day log (never above the fold).
+   Relax containment while an inline row menu is open so its dropdown is never clipped. */
+.archive-entry{content-visibility:auto;contain-intrinsic-size:auto 56px}
+.library-row,.exercise-library-list>div{content-visibility:auto;contain-intrinsic-size:auto 64px}
+@supports selector(:has(*)){
+  .history-day:not(:has(.row-menu[open])){content-visibility:auto;contain-intrinsic-size:auto 72px}
+  .day-log-card:not(:has(.row-menu[open])){content-visibility:auto;contain-intrinsic-size:auto 320px}
+}
+
+/* Nhật ký: weekly overview above the month calendar. */
+.week-card{padding-bottom:18px}
+.week-nav{flex-wrap:wrap}
+.week-label{font-family:var(--font-display);font-size:26px;font-weight:700;line-height:1.15;padding:0 4px}
+.week-board{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;align-items:stretch}
+.week-col{position:relative;display:flex;flex-direction:column;min-width:0}
+.week-col>.week-day{position:relative;display:flex;flex:1;flex-direction:column;align-items:stretch;gap:8px;width:100%;min-width:0;padding:10px 8px 9px;border:1px solid var(--line);border-top:4px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.week-day:hover{border-color:var(--line-strong)}
+.week-day.k-under{border-top-color:var(--gym)}
+.week-day.k-on{border-top-color:var(--ok)}
+.week-day.k-over{border-top-color:var(--danger)}
+.week-day.k-logged{border-top-color:var(--accent-soft)}
+.week-day.today{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.week-day.selected{border-color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--ink)}
+.week-day.future{opacity:.38;cursor:default;border-top-color:var(--line)}
+.week-day.missing{border-style:dashed;border-top-style:solid;background:transparent}
+.week-day-head{display:flex;align-items:baseline;gap:5px;padding-right:26px}
+.week-day-name{font-family:var(--font-display);font-size:18px;font-weight:700;line-height:1}
+.week-day.today .week-day-name{color:var(--accent)}
+.week-day-date{font-size:12px;color:var(--muted);font-weight:500}
+.week-tip-btn{position:absolute;top:8px;right:6px;z-index:2;display:grid;place-items:center;width:24px;height:24px;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--surface-2);color:var(--muted);font-family:Georgia,serif;font-size:12px;font-weight:700;font-style:italic;line-height:1}
+.week-tip-btn:hover,.week-col.tip-open .week-tip-btn{border-color:var(--accent);background:var(--accent-tint);color:var(--accent)}
+
+/* 4 mini macro rings per day */
+.week-rings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 4px;padding:2px 0}
+.week-ring{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;--ring-color:var(--accent)}
+.week-ring.kcal{--ring-color:var(--protein-chart)}
+.week-ring.protein{--ring-color:var(--ok)}
+.week-ring.protein.achieved{--ring-color:var(--gym)}
+.week-ring.carbs{--ring-color:var(--accent)}
+.week-ring.fat{--ring-color:var(--muted)}
+.week-ring.over{--ring-color:var(--danger)}
+.week-ring-dial{position:relative;width:38px;height:38px;display:grid;place-items:center}
+.week-ring-dial svg{width:100%;height:100%;transform:rotate(-90deg)}
+.week-ring-track{fill:none;stroke:var(--surface-2);stroke-width:3.6}
+.week-ring.no-target .week-ring-track{stroke:var(--line-strong);stroke-dasharray:2.5 3.5}
+.week-ring-fill{fill:none;stroke:var(--ring-color);stroke-width:3.6;stroke-linecap:round}
+.week-ring.protein.achieved .week-ring-fill{filter:drop-shadow(0 0 2px color-mix(in srgb,var(--gym) 60%,transparent))}
+.week-ring-pct{position:absolute;font-size:9.5px;font-weight:700;line-height:1;letter-spacing:-.02em;color:var(--ink)}
+.week-ring.no-target .week-ring-pct,.week-ring.empty .week-ring-pct{color:var(--muted);font-weight:500}
+.week-ring.over .week-ring-pct{color:var(--danger)}
+.week-ring.protein.achieved .week-ring-pct{color:var(--gym-text)}
+.week-ring-key{font-size:10px;font-weight:600;color:var(--muted);line-height:1}
+
+/* Meals & workouts preview inside each day cell */
+.week-meals{display:flex;flex-direction:column;gap:4px;padding-top:6px;border-top:1px solid var(--line);font-size:11.5px;line-height:1.35;min-width:0}
+.week-meal-slot{display:flex;flex-direction:column;gap:1px;min-width:0}
+.week-slot-label{font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--accent)}
+.week-meal-foods{color:var(--ink);overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+.week-more{display:inline-block;font-size:10.5px;font-weight:600;color:var(--muted)}
+.week-workouts{margin-top:auto;display:flex;flex-direction:column;gap:3px;padding-top:6px;border-top:1px dashed var(--line);font-size:11.5px;line-height:1.35;min-width:0}
+.week-workout-item{display:flex;flex-direction:column;min-width:0}
+.week-workout-name{font-weight:600;color:var(--gym-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.week-workout-meta{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.week-tag{display:inline-flex;align-items:center;align-self:flex-start;padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:600;line-height:1.4}
+.week-tag.skipped{background:var(--warn-bg);color:var(--warn-text)}
+.week-tag.rest{background:var(--surface-2);color:var(--muted)}
+.week-tag.today{background:var(--accent-tint);color:var(--accent)}
+.week-empty{color:var(--muted);font-size:12px}
+
+/* Day detail tooltip (hover/focus on desktop, tap on any device) */
+.week-tip{display:none;position:absolute;z-index:12;top:100%;left:50%;transform:translateX(-50%);width:310px;max-width:calc(100vw - 32px);max-height:min(420px,70dvh);overflow-y:auto;padding:12px 14px;text-align:left;font-size:13px;line-height:1.45;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow)}
+.week-col:nth-child(-n+2) .week-tip{left:0;transform:none}
+.week-col:nth-child(n+6) .week-tip{left:auto;right:0;transform:none}
+.week-col.tip-open .week-tip{display:block}
+.week-tip-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+.week-tip-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:8px}
+.week-tip-macro{display:flex;flex-direction:column;padding:6px 8px;border-radius:8px;background:var(--surface-2);min-width:0}
+.week-tip-macro span{font-size:11px;color:var(--muted)}
+.week-tip-macro strong{font-size:12.5px;font-weight:600;overflow-wrap:anywhere}
+.week-tip-macro.kcal strong{color:var(--protein-chart)}
+.week-tip-macro.protein.achieved strong{color:var(--gym-text)}
+.week-tip-macro.over strong{color:var(--danger)}
+.week-tip-warn{margin:0 0 8px;padding:6px 8px;border-radius:8px;background:var(--warn-bg);color:var(--warn-text);font-size:12px}
+.week-tip-sec{padding-top:8px;border-top:1px solid var(--line)}
+.week-tip-sec+.week-tip-sec{margin-top:8px}
+.week-tip-label{margin:0 0 5px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.week-tip-slot+.week-tip-slot{margin-top:6px}
+.week-tip-slot-head{display:flex;align-items:center;gap:6px;margin-bottom:2px;font-size:12px;color:var(--accent)}
+.week-tip-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.week-tip-list li{display:flex;flex-direction:column;gap:1px}
+.week-tip-food{font-weight:500;overflow-wrap:anywhere}
+.week-tip-food small{color:var(--muted);font-weight:400}
+.week-tip-macros{font-size:11.5px;color:var(--muted)}
+.week-tip-empty{margin:0;font-size:12.5px;color:var(--muted)}
+.week-tip-burn{margin:6px 0 0;font-size:12.5px;color:var(--gym-text)}
+
+@media (max-width:1020px){
+  .week-col .week-tip,.week-col:nth-child(-n+2) .week-tip,.week-col:nth-child(n+6) .week-tip{position:static;left:auto;right:auto;transform:none;width:auto;max-width:none;max-height:none;box-shadow:none}
+  .week-col.tip-open>.week-day{flex:none}
+}
+
+/* Tablet columns scroll horizontally; details expand within the selected column. */
+@media (max-width:1020px) and (min-width:601px){
+  .week-board{grid-template-columns:none;grid-template-rows:auto auto;grid-auto-flow:column;grid-auto-columns:minmax(176px,1fr);overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;padding-bottom:6px}
+  .week-col{display:grid;grid-row:span 2;grid-template-rows:subgrid;row-gap:0;scroll-snap-align:start}
+}
+
+/* Phone: stacked list, 4 rings in one row */
+@media (max-width:600px){
+  .week-label{font-size:21px}
+  .week-board{grid-template-columns:1fr;gap:10px}
+  .week-rings{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+  .week-meal-foods{-webkit-line-clamp:3}
+  .week-workout-name{white-space:normal;overflow-wrap:anywhere}
+}
+@media (prefers-reduced-motion:no-preference){
+  .week-day,.week-tip-btn{transition:border-color .15s,background-color .15s,box-shadow .15s}
+}
+@media (prefers-reduced-motion:reduce){
+  .week-day,.week-tip-btn{transition:none}
+}
+
+/* Floating scroll-to-top button: fixed bottom-right, clears mobile nav and floating log actions. */
+.scroll-top-sentinel{position:absolute;top:0;left:0;width:1px;height:0;pointer-events:none}
+.scroll-top{position:fixed;right:max(24px,env(safe-area-inset-right));bottom:calc(24px + env(safe-area-inset-bottom));z-index:25;display:grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid var(--line-strong);border-radius:50%;background:var(--surface);color:var(--ink);box-shadow:var(--gs-drop);opacity:0;visibility:hidden;pointer-events:none;transform:translateY(12px)}
+.scroll-top svg{width:20px;height:20px}
+.scroll-top.visible{opacity:1;visibility:visible;pointer-events:auto;transform:translateY(0)}
+.scroll-top:hover{border-color:var(--accent);color:var(--accent)}
+.scroll-top:active{transform:scale(.94)}
+.scroll-top:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+body:has(dialog[open]) .scroll-top{opacity:0;visibility:hidden;pointer-events:none}
+body:has(.floating-log-actions):not(:has(.day-row .floating-log-actions)) .scroll-top{bottom:calc(92px + env(safe-area-inset-bottom))}
+@supports ((-webkit-backdrop-filter:blur(1px)) or (backdrop-filter:blur(1px))){
+  .scroll-top{background:var(--glass);border-color:var(--glass-line);-webkit-backdrop-filter:var(--glass-filter);backdrop-filter:var(--glass-filter);box-shadow:var(--glass-rim),var(--glass-drop)}
+}
+@media (max-width:620px){
+  .scroll-top{right:calc(16px + env(safe-area-inset-right));bottom:calc(84px + env(safe-area-inset-bottom))}
+  body:has(.floating-log-actions) .scroll-top{bottom:calc(152px + env(safe-area-inset-bottom))}
+}
+@media (prefers-reduced-motion:no-preference){
+  .scroll-top{transition:opacity .2s ease,transform .2s ease,visibility .2s ease,border-color .15s,color .15s}
+}
+@media (prefers-reduced-motion:reduce){
+  .scroll-top,.scroll-top:active{transform:none;transition:none}
+}

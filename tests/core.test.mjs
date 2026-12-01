@@ -1,10 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {nutrition,workoutSummary,shiftDate,latestProfile,validateRecord,LocalRepository,emptyData,serialize,SCHEMAS} from '../src/core/core.js';
+import {nutrition,workoutSummary,shiftDate,latestProfile,validateRecord,LocalRepository,emptyData,serialize,SCHEMAS,exerciseKey,sameExercise} from '../src/core/core.js';
 
 const base={id:'test-log',date:'2026-10-29',created_at:'2026-10-29T08:00:00Z',updated_at:'2026-10-29T08:00:00Z',deleted:false};
 const meal={...base,meal:'lunch',food:'Đậu hũ & rau',kcal:'',protein:'',carbs:'',fat:'',nutrition_source:'',skipped:false};
 const workout={...base,exercise:'Chin-up',kind:'assisted',sets_json:JSON.stringify([{weight_kg:27.2,reps:12},{weight_kg:27.2,reps:12},{weight_kg:27.2,reps:12}])};
+
+test('Exercise keys ignore spelling variants and expand whole-name aliases',()=>{
+  for(const [variant,name] of [
+    [' REVERSE grip  Lat - pull DOWN! ','Reverse grip lat pulldown'],
+    ['chin up','Chin-up'],['di bo','Đi bộ'],['Ép ngực, giữa','Hex press'],
+    ['pec-deck Flye','Machine chest fly'],['PecDeckFlyes','Machine chest fly'],['Cable Flyes','Standing high-to-low chest fly'],
+    ['high to low cable flys','Standing high-to-low chest fly']
+  ])assert.ok(sameExercise(variant,name),variant);
+  assert.equal(exerciseKey(' — '),'');
+  assert.notEqual(exerciseKey('Cable reverse fly'),exerciseKey('Reverse fly'));
+});
 
 test('Unknown nutrition is incomplete; known zero is valid; skipped/deleted entries do not count',()=>{
   const rows=[meal,{...meal,id:'zero',kcal:0,protein:0},{...meal,id:'known',kcal:400,protein:20},{...meal,id:'skip',skipped:true,kcal:300},{...meal,id:'gone',deleted:'TRUE',kcal:900}];

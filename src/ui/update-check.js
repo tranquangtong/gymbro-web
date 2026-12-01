@@ -1,22 +1,118 @@
-// Tells a long-open tab that a newer release is live. Compares the ETag/Last-Modified of
-// the app's main files with the ones seen at start-up; never reloads by itself, so
-// nothing being typed is lost.
-const FILES=['./index.html','./src/app.js','./src/ui/quick-ui.js','./src/core/quick.js','./src/data/cloudflare.js','./src/ui/dashboard.js','./assets/style.css'];
-const stamp=async f=>{try{const r=await fetch(f,{method:'HEAD',cache:'no-store'});return r.ok?(r.headers.get('etag')||r.headers.get('last-modified')||''):'';}catch{return '';}};
+import {runWhenIdle} from '../data/idle.js';
+
+const UPDATE_MESSAGE='Đã có phiên bản GymBro mới';
+
 export function watchForUpdates({interval=5*60*1000}={}){
-  if(typeof document==='undefined'||location.protocol==='file:')return;
-  let baseline=null,last=0,shown=false;
-  const snapshot=()=>Promise.all(FILES.map(stamp));
-  snapshot().then(s=>{baseline=s;});
-  const check=async()=>{
-    if(shown||!baseline||document.visibilityState!=='visible'||Date.now()-last<interval)return;last=Date.now();
-    const now=await snapshot();
-    if(now.some((v,i)=>v&&baseline[i]&&v!==baseline[i])){shown=true;show();}
+  if(typeof document==='undefined'||location.protocol==='file'||!navigator.serviceWorker)return;
+  const serviceWorker=navigator.serviceWorker;
+  let registration,installing,banner,reloadTimer;
+  let controller=serviceWorker.controller,checking=false,updated=false,reloaded=false;
+  let last=-Infinity;
+
+  const status=document.createElement('div');
+  status.className='sr-only';
+  status.setAttribute('role','status');
+  document.body.append(status);
+
+  const reload=()=>{
+    if(reloaded)return;
+    reloaded=true;
+    clearTimeout(reloadTimer);
+    location.reload();
   };
-  document.addEventListener('visibilitychange',check);setInterval(check,interval);
+  const requestReload=()=>{
+    if(reloaded||reloadTimer!==undefined)return;
+    const waiting=registration?.waiting;
+    if(!waiting){
+      reload();
+      return;
+    }
+    reloadTimer=setTimeout(reload,3000);
+    try{
+      waiting.postMessage({type:'SKIP_WAITING'});
+    }catch{
+      // The worker may have changed state. Keep the reload fallback armed.
+    }
+  };
+  const notify=()=>{
+    if(banner||reloaded)return;
+    banner=show(requestReload);
+    status.textContent=UPDATE_MESSAGE;
+  };
+  const notifyIfReady=()=>{
+    if(updated||(registration?.active&&registration.waiting))notify();
+  };
+  const watchInstalling=()=>{
+    const worker=registration.installing;
+    if(!worker||worker===installing)return;
+    installing=worker;
+    const replacing=Boolean(registration.active);
+    worker.addEventListener('statechange',()=>{
+      if(worker.state==='installed'&&serviceWorker.controller)notify();
+      if(worker.state==='activated'&&replacing&&!serviceWorker.controller){
+        updated=true;
+        notify();
+      }
+    });
+  };
+
+  serviceWorker.addEventListener('controllerchange',()=>{
+    const previous=controller;
+    controller=serviceWorker.controller;
+    if(!previous||!controller||previous===controller)return;
+    if(reloadTimer!==undefined){
+      reload();
+    }else{
+      updated=true;
+      notify();
+    }
+  });
+
+  const check=async(force=false)=>{
+    if(banner||checking||reloaded||document.visibilityState!=='visible')return;
+    notifyIfReady();
+    if(banner||(!force&&Date.now()-last<interval))return;
+    checking=true;
+    try{
+      if(!registration){
+        registration=await serviceWorker.getRegistration();
+        registration?.addEventListener('updatefound',watchInstalling);
+        if(registration)watchInstalling();
+      }
+      notifyIfReady();
+      if(!banner&&registration){
+        last=Date.now();
+        await registration.update();
+        notifyIfReady();
+      }
+    }catch{}finally{checking=false;}
+  };
+  const probe=()=>void check();
+  document.addEventListener('visibilitychange',probe);
+  window.addEventListener('focus',()=>void check(true));
+  window.addEventListener('online',()=>void check(true));
+  setInterval(probe,interval);
+  runWhenIdle(probe,{timeout:2000,fallbackDelay:1000});
 }
-function show(){
-  const bar=document.createElement('div');bar.className='update-banner';bar.setAttribute('role','status');
-  bar.innerHTML='<span>Đã có bản GymBro mới.</span><button type="button" class="button primary small">Tải lại</button>';
-  bar.querySelector('button').onclick=()=>location.reload();document.body.append(bar);
+
+function show(onReload){
+  const bar=document.createElement('div');
+  bar.className='update-banner';
+
+  const label=document.createElement('span');
+  label.textContent=UPDATE_MESSAGE;
+  label.setAttribute('aria-hidden','true');
+
+  const reload=document.createElement('button');
+  reload.type='button';
+  reload.className='button primary small';
+  reload.textContent='Tải lại';
+  reload.onclick=()=>{
+    reload.disabled=true;
+    onReload();
+  };
+
+  bar.append(label,reload);
+  document.body.append(bar);
+  return bar;
 }
