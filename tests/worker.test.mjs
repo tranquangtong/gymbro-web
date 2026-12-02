@@ -73,10 +73,21 @@ test('meal estimates send the exact prompt and ordered images to Groq and return
     const [{ url, init }] = requests;
     assert.equal(url, 'https://api.groq.com/openai/v1/chat/completions');
     assert.equal(init.method, 'POST');
+    assert.equal(init.redirect, 'manual');
     assert.equal(new Headers(init.headers).get('authorization'), 'Bearer test-key');
     assert.deepEqual(JSON.parse(init.body), { model, temperature: 0.2, max_tokens: maxTokens, reasoning_effort: 'none', messages: [{ role: 'user', content: [
       { type: 'text', text: estimatePrompt }, ...sentImages.map(url => ({ type: 'image_url', image_url: { url } }))
     ] }] });
+  }
+});
+
+test('meal estimates return 502 for Groq 3xx responses', async () => {
+  for (const status of [302, 304]) {
+    const response = await estimateWithGroq(() => new Response(null, {
+      status, headers: status === 302 ? { location: 'https://redirect.test/' } : undefined
+    }));
+    assert.equal(response.status, 502);
+    assert.match((await response.json()).error, /chưa trả được kết quả/);
   }
 });
 
@@ -86,7 +97,7 @@ test('meal estimates pass through Groq size and rate limits and redact upstream 
     [() => Response.json({ error: { message: `Request too large: test-key ${estimatePrompt}` } }, { status: 413 }), 413, /giới hạn gói miễn phí.*ít ảnh.*ít món/],
     [() => new Response('upstream echoed test-key', { status: 429 }), 429, /giới hạn số lượt/],
     [() => new Response('upstream echoed test-key', { status: 401 }), 502, /chưa trả được kết quả/],
-    [() => { throw Error('upstream echoed test-key'); }, 502, /chưa trả được kết quả/],
+    [() => { throw Error(`upstream echoed test-key ${estimatePrompt}`); }, 502, /chưa trả được kết quả/],
     [() => Response.json({ choices: [{ message: { content: '' } }] }), 502, /chưa trả được kết quả/]
   ]) {
     const response = await estimateWithGroq(groqFetch);
@@ -98,8 +109,10 @@ test('meal estimates pass through Groq size and rate limits and redact upstream 
   assert.deepEqual(log.mock.calls.map(call => call.arguments[1]), [
     { status: 413, message: 'Request too large: [redacted] [redacted]' },
     { status: 429, message: '' },
-    { status: 401, message: '' }
+    { status: 401, message: '' },
+    'upstream echoed [redacted] [redacted]'
   ]);
+  assert.equal(log.mock.calls[3].arguments[0], 'Groq meal estimate fetch failed');
 });
 
 test('the multi-trainer migration preserves existing assignments and their timestamps', () => {
