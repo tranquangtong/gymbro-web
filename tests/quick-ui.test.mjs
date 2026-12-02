@@ -485,12 +485,12 @@ test('gymPage renders Ước tính với Groq only for admin when writable and e
   return runInNewContext(`${fnSrc}\ngymPage();`,ctx);
  };
  const adminHtml=renderGym({admin:true,readOnly:false,hasGroq:true});
- assert.match(adminHtml,/data-quick="estimate-workouts"[\s\S]*data-quick="estimate-workouts-groq"/);
+ assert.doesNotMatch(adminHtml,/data-quick="estimate-workouts"|Tính \/ cập nhật kcal/);
  assert.match(adminHtml,/class="button groq-estimate-button"[^>]*data-quick="estimate-workouts-groq"/);
  assert.match(adminHtml,/class="groq-sparkle"/);
  assert.match(adminHtml,/Ước tính với Groq/);
  const memberHtml=renderGym({admin:false,readOnly:false,hasGroq:true});
- assert.match(memberHtml,/data-quick="estimate-workouts"/);
+ assert.doesNotMatch(memberHtml,/data-quick="estimate-workouts"|Tính \/ cập nhật kcal/);
  assert.doesNotMatch(memberHtml,/estimate-workouts-groq|Ước tính với Groq/);
  assert.doesNotMatch(renderGym({admin:true,emailVerified:false,readOnly:false,hasGroq:true}),/estimate-workouts-groq|Ước tính với Groq/);
  assert.doesNotMatch(renderGym({admin:true,readOnly:true,hasGroq:true}),/estimate-workouts-groq|Ước tính với Groq/);
