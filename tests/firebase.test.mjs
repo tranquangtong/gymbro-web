@@ -1,7 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
 import {cleanRecord,convertSheets,validateBundle} from '../src/core/migration.js';
-import {FirebaseRepository,isAdmin} from '../src/data/firebase.js';
+import {FirebaseRepository,isAdmin,loginGoogle} from '../src/data/firebase.js';
+
+test('Google login sends a supplied hint and accepts a different account picked in the popup',async()=>{
+  const base='https://www.gstatic.com/firebasejs/13.1.0/firebase-';
+  const sources=new Map([
+    [base+'app.js','export const getApps=()=>[]; export const initializeApp=()=>({});'],
+    [base+'auth.js',[
+      'export const getAuth=()=>({authStateReady:async()=>{},parameters:[]});',
+      'export class GoogleAuthProvider {setCustomParameters(parameters){this.parameters=parameters;}}',
+      'export async function signInWithPopup(auth,provider){',
+      '  auth.parameters.push(provider.parameters);',
+      '  auth.currentUser={uid:"picked",email:"picked@example.test"};',
+      '}',
+      'export const getIdTokenResult=async()=>({authTime:new Date().toISOString()});'
+    ].join('\n')]
+  ]);
+  const hooks=registerHooks({
+    load(url,context,nextLoad){
+      if(sources.has(url))return {format:'module',shortCircuit:true,source:sources.get(url)};
+      return nextLoad(url,context);
+    }
+  });
+  try{
+    const original=await loginGoogle();
+    const switched=await loginGoogle({loginHint:'hint@example.test'});
+    await loginGoogle({});
+    assert.equal(switched,original);
+    assert.deepEqual(switched.auth.parameters,[
+      {prompt:'select_account'},
+      {prompt:'select_account',login_hint:'hint@example.test'},
+      {prompt:'select_account'}
+    ]);
+    assert.equal(switched.auth.currentUser.email,'picked@example.test');
+    assert.ok(switched.sessionExpiresAt>Date.now());
+  }finally{hooks.deregister();}
+});
 
 const meal={id:'meal1',date:'2026-10-29',meal:'lunch',food:'Đậu hũ',portion:'',kcal:200,protein:'',carbs:'',fat:'',nutrition_source:'manual',skipped:false,notes:'',created_at:'2026-10-29T01:00:00Z',updated_at:'v1',deleted:false};
 test('Firebase writes use an allowlist and strip all messaging and unknown fields',()=>{

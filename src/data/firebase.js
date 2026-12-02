@@ -32,8 +32,9 @@ export async function withFirestore(s){
   if(!s.db){const dbSDK=await import('https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js');s.dbSDK=dbSDK;s.db=dbSDK.getFirestore(s.app);}
   return s;
 }
-export async function loginGoogle() {
-  const s=await firebaseService();const provider=new s.authSDK.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});
+export async function loginGoogle({loginHint}={}) {
+  const s=await firebaseService();const provider=new s.authSDK.GoogleAuthProvider();
+  provider.setCustomParameters(loginHint?{prompt:'select_account',login_hint:loginHint}:{prompt:'select_account'});
   await s.authSDK.signInWithPopup(s.auth,provider);await verifySession(s);return s;
 }
 export async function logoutFirebase(){const s=await firebaseService();await s.authSDK.signOut(s.auth);}

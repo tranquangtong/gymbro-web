@@ -93,7 +93,7 @@ test('restore: revoked tokens sign out without retry; signed-out network failure
   const service={auth:{currentUser:user},authSDK:{onAuthStateChanged:()=>()=>{},signOut:async()=>{signedOut++;service.auth.currentUser=null;}}};
   const state={mode:'firebase',connected:false,initialized:false};
   const context=vm.createContext({authVersion:0,authWatch:null,state,SESSION_MS,sessionValid,TRANSIENT:['unavailable','auth/network-request-failed'],withTimeout:run=>run(),
-   firebaseService:async()=>{if(serviceError)throw Object.assign(Error('offline'),serviceError);return service;},boot:{mark:()=>{}},render:()=>{},dropCache:()=>{},emptyData:()=>({}),
+   firebaseService:async()=>{if(serviceError)throw Object.assign(Error('offline'),serviceError);return service;},boot:{mark:()=>{}},render:()=>{},clearSnapshot:()=>{},localStorage:{},
    verifySession:async()=>{if(verifyError)throw Object.assign(Error('revoked'),verifyError);},firebaseError:e=>e.message,resumeRetry:{failed:()=>retries++,reset:()=>{}},activateFirebase:async()=>assert.fail('must not activate')});
   vm.runInContext(helper+source+'\nglobalThis.restore=restoreFirebase;',context);
   await context.restore();
@@ -112,7 +112,7 @@ test('a retry deferred while busy runs once the page is free again',async()=>{
 });
 
 test('connect keeps a retry card when the popup succeeds but token verification hits the network',()=>{
- assert.match(app,/async function connect\(.*catch\(e\)\{state\.connectionError=firebaseError\(e\);if\(keepForRetry\(await firebaseService\(\)\.catch\(\(\)=>null\),e\)\)resumeRetry\.failed\(\);/);
+ assert.match(app,/function connect\(\{force=false\}=\{\}\)\{return switchAccount\(\{force\}\);\}/);
  const helper=app.slice(app.indexOf('function keepForRetry('),app.indexOf('async function activateFirebase('));
  return import('../src/data/access.js').then(({SESSION_MS,sessionValid})=>{
   const state={mode:'firebase',connected:false,repo:null};
@@ -123,4 +123,26 @@ test('connect keeps a retry card when the popup succeeds but token verification 
   state.retrySession=null;assert.equal(ctx.keep(service,{code:'auth/popup-closed-by-user'}),false);assert.equal(state.retrySession,null);
   assert.equal(ctx.keep(null,{code:'unavailable'}),false);
  });
+});
+
+test('switch guards concurrent taps, uses the account actually picked, and keeps the retry state on load failure',async()=>{
+ const source=app.slice(app.indexOf('async function switchAccount('),app.indexOf('// Signed in with Firebase'));
+ const state={repo:{uid:'old'},connected:true};
+ const calls=[];
+ let pick;
+ const service={auth:{currentUser:null}};
+ const context=vm.createContext({state,accountFlow:false,switchingFrom:null,inAppBrowser:()=>null,
+  accountUser:()=>({name:'Old'}),resetAccountState:()=>{calls.push('reset');state.repo=null;state.connected=false;},
+  render:()=>{},logoutFirebase:async()=>{calls.push('logout');},
+  loginGoogle:({loginHint})=>{calls.push(loginHint);return new Promise(resolve=>{pick=uid=>{service.auth.currentUser={uid};resolve(service);};});},
+  watchFirebase:()=>{},activateFirebase:async s=>{state.repo={uid:s.auth.currentUser.uid};state.cached={uid:state.repo.uid};throw Error('data unavailable');},
+  firebaseError:e=>e.message,accessStage:()=> 'cached',toast:()=>{},clearSnapshot:()=>assert.fail('switch should retain snapshots')});
+ vm.runInContext(source+'\nglobalThis.switchAccount=switchAccount;',context);
+ const switching=context.switchAccount({uid:'hinted',email:'hinted@example.com'});
+ await context.switchAccount({uid:'double-tap',email:'double@example.com'});
+ assert.deepEqual(calls,['reset','logout','hinted@example.com']);
+ assert.equal(state.switchingAccount,'hinted');
+ pick('actual');await switching;
+ assert.equal(state.repo.uid,'actual');assert.equal(state.cached.uid,'actual');
+ assert.equal(state.connectionError,'data unavailable');assert.equal(state.busy,false);assert.equal(state.switchingAccount,null);
 });

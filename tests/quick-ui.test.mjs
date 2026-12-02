@@ -259,7 +259,7 @@ test('createDemoPlayer sequences scenes, supports pause/goTo/replay/stop, and re
  const setTimer=(fn,ms)=>{const id=nextId++;timers.set(id,{fn,ms});return id;};
  const clearTimer=id=>{timers.delete(id);};
  const fire=id=>{const t=timers.get(id);timers.delete(id);t?.fn();};
- const player=createDemoPlayer({durations:[100,200,300,400],setTimer,clearTimer,onScene:n=>scenes.push(n),onComplete:()=>{completed+=1;}});
+ const player=createDemoPlayer({durations:[100,200,300,400],setTimer,clearTimer,now:()=>0,onScene:n=>scenes.push(n),onComplete:()=>{completed+=1;}});
  player.play();
  assert.deepEqual(scenes,[1]);assert.equal(timers.size,1);assert.equal([...timers.values()][0].ms,100);
  fire([...timers.keys()][0]);

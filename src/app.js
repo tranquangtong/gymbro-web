@@ -17,6 +17,8 @@ import {firebaseService,loginGoogle,logoutFirebase,firebaseError,isAdmin} from '
 import {cleanRecord,validateBundle,validateArchive} from './core/migration.js';
 import {watchForUpdates} from './ui/update-check.js';
 import {readSnapshot,writeSnapshot,clearSnapshot} from './data/snapshot.js';
+import {rememberAccount,listAccounts,forgetAccount} from './data/accounts.js';
+import {renderAccountMenu,renderRememberedAccountsCard} from './ui/account-menu.js';
 import {createBootTiming} from './ui/boot-timing.js';
 import {inAppBrowser,platformOf,externalOpenUrl} from './ui/inapp.js';
 const boot=createBootTiming();
@@ -42,23 +44,22 @@ const $=s=>document.querySelector(s);
 const nav=[['dashboard','dashboard','Hôm nay'],['eat','food','Ăn uống'],['gym','gym','Tập luyện'],['history','history','Nhật ký'],['archive','history','Tư liệu'],['settings','settings','Thêm']];
 const STORE='gymbro.v1.preferences';
 let preferences={};try{preferences=JSON.parse(localStorage.getItem(STORE)||'{}');}catch{}
-const state={mode:startupMode(preferences),data:emptyData(),repo:null,connected:false,dashboardDate:null,date:today(),calWeek:null,historySelectedDate:null,historyFrom:shiftDate(today(),-6),historyTo:today(),historyType:'all',historyOpen:new Set(),historyTouched:new Set(),search:'',exercise:'',busy:false,connectionError:'',initialized:false,authRestoring:true,localPending:0,accountProfile:{},trainerClients:[],trainerClientsLoaded:false,trainerClientsLoading:false,viewingClient:null,openingOwner:null,adminLoaded:false,onboardingStep:null,onboardingRole:null};
+const state={mode:startupMode(preferences),data:emptyData(),repo:null,connected:false,dashboardDate:null,date:today(),calWeek:null,historySelectedDate:null,historyFrom:shiftDate(today(),-6),historyTo:today(),historyType:'all',historyOpen:new Set(),historyTouched:new Set(),search:'',exercise:'',busy:false,connectionError:'',initialized:false,authRestoring:true,localPending:0,accountProfile:{},trainerClients:[],trainerClientsLoaded:false,trainerClientsLoading:false,viewingClient:null,openingOwner:null,adminLoaded:false,onboardingStep:null,onboardingRole:null,switchingAccount:null};
 const isReadOnly=()=>Boolean(state.repo?.readOnly);
 const isTrainer=()=>Boolean(state.repo?.isTrainer);
 const canWriteNotes=()=>Boolean(state.connected&&typeof state.repo?.saveNote==='function'&&state.repo.s.auth.currentUser?.uid===state.repo.uid&&((state.repo.isTrainer&&state.repo.readOnly)||(isAdmin(state.repo.s.auth.currentUser)&&state.repo.ownerUid!==state.repo.uid)));
 const canEditNote=note=>Boolean(canWriteNotes()&&note?.author_uid===state.repo?.uid);
 // Phones get a chart that fits the card; re-render when crossing the breakpoint (rotation, resize).
 const phoneChart=matchMedia('(max-width:620px)');phoneChart.addEventListener?.('change',()=>render());
-function dropCache(){state.cached=null;clearSnapshot(localStorage);}
 // Save the signed-in account's data shortly after it changes, for an instant next start.
 let persistTimer=null;
 function schedulePersist(){
   clearTimeout(persistTimer);
   const repo=state.repo;
   if(state.mode!=='firebase'||!state.connected||!state.initialized||!repo||repo.ownerUid!==repo.uid||repo.readOnly)return;
-  persistTimer=setTimeout(()=>{if(state.connected&&state.initialized&&state.repo===repo)writeSnapshot(localStorage,{uid:repo.uid,sessionExpiresAt:repo.s.sessionExpiresAt,data:state.data,user:accountUser()});},1500);
+  persistTimer=setTimeout(()=>{if(state.connected&&state.initialized&&state.repo===repo&&repo.s.auth.currentUser?.uid===repo.uid)writeSnapshot(localStorage,{uid:repo.uid,sessionExpiresAt:repo.s.sessionExpiresAt,data:state.data,user:accountUser()});},1500);
 }
-let expiryTimer=null;let toastTimer,editorContext=null,noteContext=null,localError='',authVersion=0,authWatch=null;let pendingImport=null;let adminUsers=[];let bannerHtml='';let onboardingDemoPlayer=null,onboardingRoleError='',skippedProfileUid=null;
+let expiryTimer=null;let toastTimer,editorContext=null,noteContext=null,localError='',authVersion=0,authWatch=null,accountFlow=false,switchingFrom=null;let pendingImport=null;let adminUsers=[];let bannerHtml='';let onboardingDemoPlayer=null,onboardingRoleError='',skippedProfileUid=null;
 let notesFabOpen=false,notesFabDraft='',notesFabUnreadIds=new Set(),notesFabSeenMemory=new Map();
 let notesFabFocusFrame=0,noteJump=null,highlightTimer=0,highlightFrame=0;
 function toast(message,error=false){clearTimeout(toastTimer);$('#toast').className='toast'+(error?' error':'');$('#toast').textContent=message;toastTimer=setTimeout(()=>{$('#toast').textContent='';$('#toast').className='';},6500);}
@@ -129,15 +130,22 @@ let accountHtml='';
 function accountUser(){const u=state.repo?.s.auth.currentUser||state.retrySession?.service.auth.currentUser;if(u)return {name:u.displayName||'',email:u.email||'',photo:u.photoURL||''};return state.cached?.user||null;}
 function renderAccount(mode){
   const el=$('#account');if(!el)return;
-  const u=accountUser(),signed=!!(state.connected||state.cached),open=!!state.accountOpen&&signed!==undefined;
-  const name=u?.name||u?.email||'',initials=(name.replace(/@.*/,'').split(/\s+/).filter(Boolean).map(w=>w[0]).slice(-2).join('')||'').toUpperCase();
-  const face=u?.photo?`<img class="avatar-img" src="${esc(u.photo)}" alt="" referrerpolicy="no-referrer" loading="eager">`:initials?`<span class="avatar-initials">${esc(initials)}</span>`:`<span class="avatar-initials">${icon('user')}</span>`;
+  const u=switchingFrom?.user||accountUser(),signed=!!(switchingFrom||state.connected||state.cached),open=!!state.accountOpen;
+  const currentUid=switchingFrom?.uid||state.repo?.uid||state.retrySession?.service.auth.currentUser?.uid||state.cached?.uid||'';
   const admin=state.connected&&isAdmin(state.repo?.s.auth.currentUser),ro=isReadOnly();
-  const item=(action,ico,label,extra='')=>`<button type="button" role="menuitem" class="account-item" data-action="${action}" ${extra}>${icon(ico)}<span>${label}</span></button>`;
-  const menu=!open?'':`<div class="account-menu" role="menu" aria-label="Tài khoản"><div class="account-head"><span class="account-ring big"><span class="account-avatar">${face}</span></span><div class="account-id"><strong>${esc(u?.name||'Chưa đăng nhập')}</strong>${u?.email?`<small>${esc(u.email)}</small>`:''}<span class="account-sync"><i class="status-dot"></i>${esc(mode)}</span></div></div>`
-    +(signed?item('account-view','user','Xem hồ sơ')+(ro?'':item('new-profile','scale','Hồ sơ & mục tiêu tập luyện'))+item('account-refresh','refresh','Làm mới dữ liệu')+(admin?item('account-admin','settings','Quản trị'):'')+`<div class="account-sep" role="separator"></div>`+item('disconnect','logout','Đăng xuất','data-danger="true"')
-      :item('firebase-login','cloud','Đăng nhập Google'))+`</div>`;
-  const html=`<button type="button" id="account-button" class="account-button" aria-haspopup="menu" aria-expanded="${open}" aria-label="Tài khoản${name?': '+esc(name):''}" title="${esc(name||'Tài khoản')}"><span class="account-ring"><span class="account-avatar">${face}</span></span></button>${menu}`;
+  const html=renderAccountMenu({
+    user:u,
+    currentUid,
+    mode:switchingFrom?'Đang chuyển…':mode,
+    signed,
+    open,
+    admin,
+    readOnly:ro,
+    accounts:listAccounts(localStorage),
+    switchingUid:state.switchingAccount||'',
+    esc,
+    icon,
+  });
   if(html!==accountHtml){el.innerHTML=html;accountHtml=html;}
 }
 function closeAccount(){if(state.accountOpen){state.accountOpen=false;renderChrome();}}
@@ -156,7 +164,7 @@ function renderChrome(){
     const clientLabel=state.viewingClient?.email||state.viewingClient?.display_name||state.repo.ownerUid;
     const errLine=localError||state.connectionError;
     nextBannerHtml=`<div class="storage-banner-inner"><span>HLV: đang xem dữ liệu của <strong>${esc(clientLabel)}</strong> · chỉ xem và nhận xét</span>${button('Quay về dữ liệu của tôi','exit-client-view','small','arrow','type="button"')}</div>${errLine?`<div class="storage-banner-error">${esc(errLine)}</div>`:''}`;
-  }else{
+  }else if(accessStage(state)!=='login'){
     const bannerText=state.connected&&state.repo?.ownerUid!==state.repo?.uid?'Quản trị: đang xem và sửa dữ liệu UID '+state.repo.ownerUid+'. Vào Quản trị để quay lại tài khoản mình.':localError||state.connectionError||(state.mode==='demo'?'Đang xem dữ liệu minh họa. Các số liệu này không phải nhật ký thật của bạn.':state.mode==='local'?'Lưu trên trình duyệt này · Chưa đồng bộ Firebase. Xuất bản sao để giữ dữ liệu khi đổi thiết bị.':state.connected?(state.localPending?`Có ${state.localPending} log trên thiết bị chưa có trên máy chủ. Vào Thêm → Chuyển log trên thiết bị.`:''):(state.authRestoring||state.cached)?'':'Đăng nhập Google trong Thêm để đồng bộ nhật ký.');
     nextBannerHtml=esc(bannerText);
   }
@@ -172,7 +180,8 @@ function loginPage(){
   const app=inAppBrowser();
   if(app){const ios=platformOf()==='ios',browser=ios?'Safari':'Chrome';
     return `<section class="access-card inapp-card"><p class="eyebrow">GymBro</p><h1>Mở bằng ${browser} để đăng nhập.</h1><p>Bạn đang mở GymBro trong trình duyệt của <strong>${esc(app)}</strong>. Trình duyệt này chặn bước đăng nhập Google, nên cần mở GymBro bằng ${browser}.</p><div class="inapp-actions"><a class="button primary" href="${esc(externalOpenUrl(location.href))}" rel="noopener">${icon('arrow')}Mở bằng ${browser}</a>${button('Sao chép liên kết','copy-link','','copy','type="button"')}</div><ol class="inapp-steps"><li>Nếu nút trên không mở được: bấm <strong>⋯</strong> ở góc trên của ${esc(app)} → <strong>Mở bằng trình duyệt</strong>${ios?' (Safari)':''}.</li><li>Hoặc sao chép liên kết rồi dán vào ${browser}: <code>${esc(appLink())}</code></li><li>Đăng nhập Google trong ${browser}.${ios?' Muốn dùng như app: bấm Chia sẻ → <strong>Thêm vào MH chính</strong>.':''}</li></ol><button type="button" class="text-button" data-action="firebase-login-anyway">Vẫn thử đăng nhập ở đây</button>${note}</section>`;}
-  return `<section class="access-card"><p class="eyebrow">GymBro</p><h1>Nhật ký riêng của bạn.</h1><p>Đăng nhập Google để bắt đầu. Nhật ký được lưu trên máy chủ GymBro theo tài khoản Google của bạn.</p>${button('Đăng nhập bằng Google','firebase-login','primary','cloud')}${note}<p class="form-note">Phiên ứng dụng được giữ tối đa 14 ngày kể từ lần đăng nhập, sau đó cần đăng nhập lại.</p></section>`;}
+  const remembered=renderRememberedAccountsCard({accounts:listAccounts(localStorage),switchingUid:state.switchingAccount||'',esc,icon});
+  return `<section class="access-card"><p class="eyebrow">GymBro</p><h1>Nhật ký riêng của bạn.</h1><p>Đăng nhập Google để bắt đầu. Nhật ký được lưu trên máy chủ GymBro theo tài khoản Google của bạn.</p>${button('Đăng nhập bằng Google','firebase-login','primary','cloud',state.switchingAccount?'disabled':'')}${note}${remembered}<p class="form-note">Phiên ứng dụng được giữ tối đa 14 ngày kể từ lần đăng nhập, sau đó cần đăng nhập lại.</p></section>`;}
 function stopOnboardingDemo(){onboardingDemoPlayer?.stop();onboardingDemoPlayer=null;}
 function profileSkipped(){
   const uid=state.repo?.uid;
@@ -234,7 +243,11 @@ function render({resetChart=false}={}){
   renderChrome();const stage=accessStage(state);document.body.classList.toggle('access-locked',['restoring','loading','login','error'].includes(stage));
   const ownData=state.repo?.ownerUid===state.repo?.uid;
   if(stage==='ready'&&ownData)clearOwnProfileSkip();
-  if(stage==='login'){stopOnboardingDemo();$('#main').innerHTML=loginPage();syncNotesFab();return;}
+  if(stage==='login'){
+    stopOnboardingDemo();
+    $('#main').innerHTML=switchingFrom?'<p role="status" class="sr-only">Đang chuyển tài khoản…</p>':loginPage();
+    syncNotesFab();return;
+  }
   if(stage==='restoring'||stage==='loading'||stage==='error'){stopOnboardingDemo();$('#main').innerHTML=`<section class="access-card"><h1>${stage==='error'?'Chưa kết nối được GymBro':stage==='restoring'?'Đang khôi phục đăng nhập…':'Đang tải dữ liệu '+backendName()+'…'}</h1><p>${state.connectionError?esc(state.connectionError):'Vui lòng chờ một chút.'}</p>${stage!=='restoring'?button('Kết nối lại','retry-connect','primary','cloud')+button('Đăng xuất','disconnect','','close'):''}</section>`;syncNotesFab();return;}
   if(stage==='profile'&&ownData&&!profileSkipped()&&!['settings','admin'].includes(route())&&!isReadOnly()&&!active(state.data.CoachNotes||[]).length){
     const step=resolveOnboardingStep(state.repo,state.onboardingStep);
@@ -366,10 +379,15 @@ function archivePage(){const rows=active(state.data.Archive||[]).sort((a,b)=>b.d
 function field(label,name,type='text',value='',placeholder='',extra=''){return `<label class="field">${label}<input name="${name}" type="${type}" value="${esc(value)}" placeholder="${esc(placeholder)}" ${extra}></label>`;}
 function selectField(label,name,options,value){return `<label class="field">${label}<select name="${name}">${Object.entries(options).map(([key,text])=>`<option value="${key}" ${key===value?'selected':''}>${text}</option>`).join('')}</select></label>`;}
 function expireSession(){
-  dropCache();
-  if(state.mode==='firebase'&&!state.connected){const retrying=!!state.retrySession;resumeRetry.reset();state.retrySession=null;state.authRestoring=false;if(retrying){state.connectionError='Phiên đăng nhập đã hết hạn. Hãy đăng nhập Google lại.';logoutFirebase().catch(()=>{});}render();return;}
-  saveDraft();liveSync.stop();resumeRetry.reset();state.retrySession=null;clearTimeout(expiryTimer);++authVersion;state.connected=false;state.initialized=false;state.authRestoring=false;state.repo=null;state.data=emptyData();state.accountProfile={};state.localPending=0;state.onboardingStep=null;state.onboardingRole=null;stopOnboardingDemo();state.connectionError='Phiên đăng nhập đã hết hạn. Hãy đăng nhập Google lại.';
-  clearClientLoad();clearOwnerDialogs();render();logoutFirebase().catch(()=>{});
+  const uid=state.repo?.uid||state.retrySession?.service.auth.currentUser?.uid;
+  if(uid)clearSnapshot(localStorage,uid);
+  resetAccountState();state.accountOpen=false;
+  state.authRestoring=true;render();
+  logoutFirebase().catch(()=>{}).finally(()=>{
+    state.authRestoring=false;
+    state.connectionError='Phiên đăng nhập đã hết hạn. Hãy đăng nhập Google lại.';
+    render();
+  });
 }
 function clearOwnerDialogs(){
   scheduleSaveDraft.cancel();
@@ -390,7 +408,11 @@ function writable({profile=false,allowReadOnly=false}={}){
   if(!profile&&stage==='profile'&&state.repo.ownerUid===state.repo.uid&&!profileSkipped()){toast('Hoàn tất hồ sơ cá nhân trước khi ghi nhật ký.',true);if($('#quick-dialog')?.open)$('#quick-dialog').close();if($('#editor').open)$('#editor').close();openEditor('WebProfile',null,{date:today()});return false;}
   return true;
 }
-function draftKey(table){return 'gymbro.v2.draft.'+(state.repo?.ownerUid||'signed-out')+'.'+table;}
+function draftKey(table){
+  const {uid,ownerUid}=state.repo||{};
+  const scope=uid&&uid!==ownerUid?JSON.stringify([uid,ownerUid]):uid||'signed-out';
+  return 'gymbro.v2.draft.'+scope+'.'+table;
+}
 function openEditor(table,record=null,prefill={}){
   if(isReadOnly()){toast('Đang ở chế độ chỉ xem dữ liệu học viên.',true);return;}
   if(!writable({profile:table==='WebProfile'}))return;
@@ -439,7 +461,75 @@ async function submitEntry(e){e.preventDefault();if(state.busy)return;if(!writab
   }catch(err){if(saved){state.connectionError='Đã lưu, nhưng chưa làm mới được dữ liệu: '+err.message;render();toast('Đã lưu. Hãy làm mới để cập nhật dashboard.',true);}else{error.textContent=firebaseError(err);saveDraft();}}finally{state.busy=false;lockEditor(false);}}
 function lockEditor(locked){$('#editor').querySelectorAll('button,input,select,textarea').forEach(el=>el.disabled=locked);if(!locked)updateForm();}
 function ask(title,message,actionText,callback,danger=false){const d=$('#confirm-dialog');d.innerHTML=`<div class="dialog-inner"><div class="dialog-header"><h2 id="confirm-title">${title}</h2><button class="close-button" data-action="cancel-confirm" aria-label="Đóng">${icon('close')}</button></div><p class="help-box">${message}</p><div class="form-error" role="alert"></div><div class="form-actions"><button class="button" data-action="cancel-confirm">Để sau</button><button class="button ${danger?'danger':'primary'}" id="confirm-action">${actionText}</button></div></div>`;d.showModal();$('#confirm-action').onclick=async()=>{if(state.busy)return;state.busy=true;d.querySelectorAll('button').forEach(b=>b.disabled=true);try{await callback();d.close();}catch(e){d.querySelector('.form-error').textContent=e.message;}finally{state.busy=false;d.querySelectorAll('button').forEach(b=>b.disabled=false);}};}
-async function connect({force=false}={}){if(state.busy)return;const app=inAppBrowser();if(app&&!force){toast(`Trình duyệt của ${app} chặn đăng nhập Google. Mở GymBro bằng ${platformOf()==='ios'?'Safari':'Chrome'}.`,true);render();return;}state.busy=true;try{const service=await loginGoogle();setRepo('firebase');await activateFirebase(service);toast('Đã đăng nhập.');}catch(e){state.connectionError=firebaseError(e);if(keepForRetry(await firebaseService().catch(()=>null),e))resumeRetry.failed();render();toast(state.connectionError,true);}finally{state.busy=false;if($('[data-action="onboard-confirm-role"]:disabled'))render();}}
+function resetAccountState(){
+  saveDraft();quickInstance?.flushDrafts();
+  ++authVersion;
+  liveSync.stop();resumeRetry.reset();clearTimeout(expiryTimer);clearTimeout(persistTimer);
+  clearClientLoad();stopOnboardingDemo();
+  Object.assign(state,{
+    repo:null,retrySession:null,cached:null,connected:false,initialized:false,authRestoring:false,
+    data:emptyData(),accountProfile:{},localPending:0,connectionError:'',
+    trainerClients:[],trainerClientsLoaded:false,trainerClientsLoading:false,viewingClient:null,
+    adminLoaded:false,onboardingStep:null,onboardingRole:null,migration:null,
+    dashboardDate:null,date:today(),historyFrom:shiftDate(today(),-6),historyTo:today(),
+    historyType:'all',search:'',exercise:'',
+  });
+  state.historyOpen.clear();state.historyTouched.clear();
+  applyHistorySearch.cancel();searchComposing=false;lastCalendar=lastDashboardChart=null;
+  onboardingRoleError=localError='';skippedProfileUid=null;adminUsers=[];
+  clearOwnerDialogs();clearTimeout(toastTimer);$('#toast').textContent='';$('#toast').className='';
+}
+function connect({force=false}={}){return switchAccount({force});}
+async function switchAccount({uid:targetUid='',email='',addNew=false,force=false,signOut=false}={}){
+  if(state.busy||state.authRestoring)return;
+  const app=inAppBrowser();
+  if(app&&!force&&!signOut){toast(`Trình duyệt của ${app} chặn đăng nhập Google. Mở GymBro bằng ${platformOf()==='ios'?'Safari':'Chrome'}.`,true);render();return;}
+  const currentUid=state.repo?.uid||state.retrySession?.service.auth.currentUser?.uid||'';
+  if(targetUid&&targetUid===currentUid)return;
+  const wasSigned=Boolean(currentUid);
+  switchingFrom=wasSigned&&!signOut?{uid:currentUid,user:accountUser()}:null;
+  state.busy=true;
+  state.switchingAccount=addNew?'__add__':targetUid||'__login__';
+  accountFlow=true;
+  let signingOut=wasSigned||signOut;
+  let restoreAfterFailure=false;
+  try{
+    resetAccountState();
+    render();
+    if(signingOut){await logoutFirebase();signingOut=false;}
+    if(signOut){
+      if(currentUid)clearSnapshot(localStorage,currentUid);
+      toast('Đã đăng xuất.');
+      return;
+    }
+    const service=await loginGoogle(!addNew&&email?{loginHint:email}:{});
+    watchFirebase(service);
+    accountFlow=false;
+    switchingFrom=null;
+    state.accountOpen=false;
+    state.switchingAccount=null;
+    const uid=service.auth.currentUser?.uid;
+    await activateFirebase(service,{verified:true});
+    if(uid&&state.repo?.uid===uid)toast(wasSigned?'Đã chuyển tài khoản.':'Đã đăng nhập.');
+  }catch(e){
+    state.connectionError=firebaseError(e);
+    if(!state.repo){
+      const service=await firebaseService().catch(()=>null);
+      if(service)watchFirebase(service);
+      restoreAfterFailure=signingOut&&Boolean(service?.auth.currentUser);
+      if(keepForRetry(service,e))resumeRetry.failed();
+    }
+    if(accessStage(state)!=='login')toast(state.connectionError,true);
+  }finally{
+    accountFlow=false;
+    switchingFrom=null;
+    state.accountOpen=false;
+    state.busy=false;
+    state.switchingAccount=null;
+    render();
+    if(restoreAfterFailure)void restoreFirebase();
+  }
+}
 // Signed in with Firebase but the network failed before a repository exists: keep a retry card.
 // Metadata is only a display hint; activateFirebase still verifies the token before any read.
 function keepForRetry(service,e){
@@ -447,16 +537,26 @@ function keepForRetry(service,e){
   const expiresAt=Date.parse(service.auth.currentUser.metadata?.lastSignInTime)+SESSION_MS;
   if(sessionValid(expiresAt))state.retrySession={service,expiresAt};return !!state.retrySession;
 }
-async function activateFirebase(service){
-  const previousVersion=authVersion;try{await verifySession(service);}catch(e){if(keepForRetry(service,e)){state.authRestoring=false;state.connectionError=firebaseError(e);resumeRetry.failed();render();}throw e;}if(previousVersion!==authVersion||state.mode!=='firebase')return;state.retrySession=null;
+async function activateFirebase(service,{verified=false}={}){
+  const previousVersion=authVersion;
+  if(!verified)await verifySession(service);
+  if(previousVersion!==authVersion||state.mode!=='firebase')return;
+  state.retrySession=null;
+  const authUser=service.auth.currentUser;
+  if(authUser?.uid)rememberAccount(localStorage,{uid:authUser.uid,email:authUser.email||'',display_name:authUser.displayName||'',photo_url:authUser.photoURL||''},Date.now());
   liveSync.stop();clearOwnerDialogs();stopOnboardingDemo();onboardingRoleError='';adminUsers=[];state.adminLoaded=false;state.trainerClients=[];state.trainerClientsLoaded=false;state.trainerClientsLoading=false;state.viewingClient=null;state.onboardingStep=null;state.onboardingRole=null;const generation=++authVersion;
   state.mode='firebase';state.repo=createRepository(service);const repo=state.repo;
-  state.connected=true;state.authRestoring=false;state.initialized=false;state.connectionError='';if(state.cached?.uid!==repo.uid){dropCache();state.data=emptyData();}localError='';remember();render();
+  state.connected=true;state.authRestoring=false;state.initialized=false;state.connectionError='';
+  const snap=readSnapshot(localStorage,Date.now(),repo.uid);
+  if(snap){state.cached=snap;state.data=snap.data;state.accountProfile=latestProfile(snap.data.WebProfile);}
+  else{state.cached=null;state.data=emptyData();state.accountProfile={};}
+  clearTimeout(expiryTimer);expiryTimer=setTimeout(expireSession,Math.max(0,service.sessionExpiresAt-Date.now()));
+  localError='';remember();render();
   try{
     // /v1/me keeps the account directory and role current; re-render once role resolves.
     repo.registerOwner().then(()=>{if(generation===authVersion&&state.mode==='firebase'&&state.repo===repo){if(repo.isTrainer&&typeof repo.listClients==='function')void loadTrainerClients();render();}}).catch(()=>{});const data=await repo.load();boot.mark('data');
     if(generation!==authVersion||state.mode!=='firebase'||state.repo!==repo)return;
-    state.data=data;state.accountProfile=latestProfile(data.WebProfile);state.initialized=true;state.cached=null;resumeRetry.reset();clearTimeout(expiryTimer);expiryTimer=setTimeout(expireSession,Math.max(0,service.sessionExpiresAt-Date.now()));if(document.visibilityState!=='hidden')liveSync.start(repo);render();void refreshLocalPending({defer:true});
+    state.data=data;state.accountProfile=latestProfile(data.WebProfile);state.initialized=true;state.cached=null;resumeRetry.reset();if(document.visibilityState!=='hidden')liveSync.start(repo);render();void refreshLocalPending({defer:true});
   }catch(e){if(generation!==authVersion||state.repo!==repo)return;state.connectionError=e.message;state.initialized=false;resumeRetry.failed();render();throw e;}
 }
 async function loadTrainerClients({force=false}={}){
@@ -794,20 +894,42 @@ async function refreshLocalPending(options){
 }
 let restoreTask=null;
 function restoreFirebase(){if(!restoreTask)restoreTask=restoreFirebaseOnce().finally(()=>{restoreTask=null;});return restoreTask;}
+function watchFirebase(service){
+  if(authWatch)return;
+  let observedUid=service.auth.currentUser?.uid;
+  authWatch=service.authSDK.onAuthStateChanged(service.auth,user=>{
+    const uid=user?.uid;
+    if(uid!==service.auth.currentUser?.uid||uid===observedUid)return;
+    observedUid=uid;
+    if(state.mode!=='firebase'||accountFlow||(uid&&state.repo?.uid===uid))return;
+    resetAccountState();state.accountOpen=false;state.authRestoring=Boolean(uid);render();
+    if(!uid)return;
+    void restoreFirebaseOnce();
+  });
+}
 async function restoreFirebaseOnce(){
-  const generation=authVersion;let service;
-  authWatch?.();authWatch=null;if(!state.retrySession){state.authRestoring=true;state.connectionError='';render();}
+  const generation=authVersion;let service,uid;
+  if(!state.retrySession){state.authRestoring=true;state.connectionError='';render();}
   try{
-    service=await firebaseService();if(generation!==authVersion)return;boot.mark('firebase');if(service.auth.currentUser){try{await verifySession(service);boot.mark('token');}catch(e){if(TRANSIENT.includes(e.code))throw e;await withTimeout(()=>service.authSDK.signOut(service.auth)).catch(()=>{});state.connectionError=e.message;}}if(generation!==authVersion)return;state.authRestoring=false;
-    if(!service.auth.currentUser&&state.cached){dropCache();state.data=emptyData();state.accountProfile={};}
-    authWatch=service.authSDK.onAuthStateChanged(service.auth,user=>{
-      if(state.mode!=='firebase')return;
-      if(!user){dropCache();resumeRetry.reset();state.retrySession=null;liveSync.stop();clearOwnerDialogs();stopOnboardingDemo();++authVersion;state.connected=false;state.initialized=false;state.repo=null;state.data=emptyData();state.accountProfile={};state.onboardingStep=null;state.onboardingRole=null;clearTimeout(expiryTimer);state.localPending=0;render();}
-      else if(state.repo?.uid!==user.uid){if(state.repo)clearOwnerDialogs();activateFirebase(service).catch(e=>{if(e.code==='auth/session-expired')expireSession();else{state.connectionError=e.message;render();toast(e.message,true);}});}
-    });
-    if(service.auth.currentUser&&state.mode==='firebase'&&state.repo?.uid!==service.auth.currentUser.uid)await activateFirebase(service);
+    service=await firebaseService();if(generation!==authVersion)return;
+    boot.mark('firebase');watchFirebase(service);
+    uid=service.auth.currentUser?.uid;
+    if(uid){
+      try{await verifySession(service);boot.mark('token');}
+      catch(e){
+        if(generation!==authVersion||uid!==service.auth.currentUser?.uid)return;
+        if(TRANSIENT.includes(e.code))throw e;
+        clearSnapshot(localStorage,uid);
+        await withTimeout(()=>service.authSDK.signOut(service.auth)).catch(()=>{});
+        if(generation===authVersion||!service.auth.currentUser){state.connectionError=e.message;state.authRestoring=false;render();}
+        return;
+      }
+    }
+    if(generation!==authVersion||uid!==service.auth.currentUser?.uid)return;
+    state.authRestoring=false;
+    if(uid&&state.mode==='firebase'&&state.repo?.uid!==uid)await activateFirebase(service,{verified:true});
     else{resumeRetry.reset();render();}
-  }catch(e){if(generation!==authVersion&&state.repo?.s!==service)return;state.authRestoring=false;if(state.mode==='firebase'){
+  }catch(e){if(generation!==authVersion&&(!uid||state.repo?.uid!==uid||service.auth.currentUser?.uid!==uid))return;state.authRestoring=false;if(state.mode==='firebase'){
     keepForRetry(service,e);state.connectionError=firebaseError(e);if(state.retrySession||state.cached)resumeRetry.failed();render();}}
 }
 async function selectImport(file){
@@ -830,8 +952,8 @@ async function ensureRange(from){const repo=state.repo;if(!repo?.ensureRange)ret
 function ensureDashboardRange(){const t=state.dashboardDate||today();return ensureRange(shiftDate(t,1-DASHBOARD_DAYS));}
 async function exportData(){if(state.repo?.loadAll){const repo=state.repo,all=await repo.loadAll();if(state.repo===repo)state.data=all;}const data=Object.fromEntries(Object.keys(SCHEMAS).map(t=>[t,state.data[t].map(r=>cleanRecord(t,r))]));data.Archive=(state.data.Archive||[]).map(r=>cleanRecord('Archive',r));const blob=new Blob([JSON.stringify({app:'GymBro Web',version:2,mode:state.mode,exported_at:new Date().toISOString(),timezone:'Asia/Ho_Chi_Minh',data},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='gymbro-'+state.mode+'-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
-const READ_ONLY_SAFE_ACTIONS=new Set(['retry-connect','firebase-login','firebase-login-anyway','copy-link','disconnect','close-editor','cancel-confirm','chart-day','week-prev','week-next','week-today','cal-prev','cal-next','cal-today','cal-day','cal-log','account-view','account-settings','account-admin','account-refresh','dashboard-shift','dashboard-today','dashboard-pick-date','day-prev','day-next','view-workout-day','export','trainer-refresh-clients','trainer-open-client','exit-client-view','note-open','note-edit','note-delete','note-cancel','notes-fab-toggle','notes-fab-close','notes-fab-jump','onboard-select-role','onboard-back-role','onboard-skip-profile','onboard-demo-step','onboard-demo-toggle','onboard-demo-replay']);
-async function action(el){const a=el.dataset.action;if(el.closest('.account-menu'))state.accountOpen=false;if(state.busy&&!['cancel-confirm','notes-fab-close'].includes(a))return;if(['local','demo'].includes(a))throw Error('Cần đăng nhập Firebase để sử dụng.');if(!READ_ONLY_SAFE_ACTIONS.has(a)){if(!writable({profile:['new-profile','estimate-energy','admin-refresh','admin-owner','onboard-confirm-role','settings-switch-role'].includes(a)||el.closest('#entry-form')&&editorContext?.table==='WebProfile'}))return;}
+const READ_ONLY_SAFE_ACTIONS=new Set(['retry-connect','firebase-login','firebase-login-anyway','copy-link','disconnect','close-editor','cancel-confirm','chart-day','week-prev','week-next','week-today','cal-prev','cal-next','cal-today','cal-day','cal-log','account-view','account-settings','account-admin','account-refresh','account-switch','account-add','account-forget','dashboard-shift','dashboard-today','dashboard-pick-date','day-prev','day-next','view-workout-day','export','trainer-refresh-clients','trainer-open-client','exit-client-view','note-open','note-edit','note-delete','note-cancel','notes-fab-toggle','notes-fab-close','notes-fab-jump','onboard-select-role','onboard-back-role','onboard-skip-profile','onboard-demo-step','onboard-demo-toggle','onboard-demo-replay']);
+async function action(el){const a=el.dataset.action;if(el.closest('.account-menu')&&!['account-switch','account-add','account-forget'].includes(a))state.accountOpen=false;if(state.busy&&!['cancel-confirm','notes-fab-close'].includes(a))return;if(['local','demo'].includes(a))throw Error('Cần đăng nhập Firebase để sử dụng.');if(!READ_ONLY_SAFE_ACTIONS.has(a)){if(!writable({profile:['new-profile','estimate-energy','admin-refresh','admin-owner','onboard-confirm-role','settings-switch-role'].includes(a)||el.closest('#entry-form')&&editorContext?.table==='WebProfile'}))return;}
   if(a==='onboard-select-role'){
     state.onboardingRole=el.dataset.role==='trainer'?'trainer':'client';
     onboardingRoleError='';
@@ -931,6 +1053,16 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
   if(a==='account-view'||a==='account-settings'){closeAccount();if(route()==='settings')return render();location.hash='settings';return;}
   if(a==='account-admin'){closeAccount();location.hash='admin';return;}
   if(a==='account-refresh'){closeAccount();return refreshData();}
+  if(a==='account-switch')return switchAccount({uid:el.dataset.uid||'',email:el.dataset.email||''});
+  if(a==='account-add')return switchAccount({addNew:true});
+  if(a==='account-forget'){
+    const targetUid=el.dataset.uid||'';
+    if(!targetUid)return;
+    forgetAccount(localStorage,targetUid);
+    if(accessStage(state)==='login')render();
+    else renderChrome();
+    return;
+  }
   if(a==='week-prev'||a==='week-next'||a==='week-today'){
     const cal=await calendarLoader.load(),cur=cal.weekKey(today()),base=cal.validWeek(state.calWeek)?state.calWeek:cur,next=a==='week-today'?cur:cal.shiftWeek(base,a==='week-prev'?-1:1);
     clearNoteHighlight();
@@ -1021,7 +1153,7 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
       await load();pendingImport=null;render();toast(`Đã nhập ${result.inserted} mục; bỏ qua ${result.skipped} mục đã có.`);
     });
   }
-  if(a==='disconnect'){++authVersion;resumeRetry.reset();state.retrySession=null;dropCache();clearClientLoad();clearOwnerDialogs();stopOnboardingDemo();state.trainerClients=[];state.trainerClientsLoaded=false;state.trainerClientsLoading=false;state.viewingClient=null;state.adminLoaded=false;state.onboardingStep=null;state.onboardingRole=null;adminUsers=[];await logoutFirebase();++authVersion;setRepo('firebase');state.initialized=false;state.authRestoring=false;state.data=emptyData();state.connectionError='';render();toast('Đã đăng xuất.');return;}
+  if(a==='disconnect')return switchAccount({signOut:true});
   if(a==='repeat'){
     if(!writable())return;const rows=active(state.data.WebWorkouts).filter(r=>r.kind!=='rest'&&r.date<state.date);const last=rows.map(r=>r.date).sort().at(-1);if(!last)return toast('Chưa có buổi tập trước ngày đang chọn để lặp lại.',true);const list=rows.filter(r=>r.date===last);const plans=list.map(r=>({...r,id:uid(),date:state.date,created_at:new Date().toISOString(),updated_at:new Date().toISOString(),deleted:false,kcal_burned_est:'',kcal_estimation_notes:'',_row:undefined,_revision:undefined,_originalUpdatedAt:undefined}));
     return ask('Lặp buổi tập gần nhất?',`Sao chép ${list.length} bài từ ${dateLabel(last)} sang ${dateLabel(state.date)} với số kg và reps cũ. Dùng khi bạn đã hoàn thành buổi tập; có thể sửa từng bài sau đó.`, 'Ghi lại buổi tập',async()=>{const fresh=await state.repo.load();if(active(fresh.WebWorkouts).some(r=>r.date===state.date&&r.kind==='rest'))throw Error('Ngày đang chọn được đánh dấu nghỉ. Hãy sửa mục ngày nghỉ trước.');const w=workoutWeight(fresh.WebProfile,state.date),toSave=w?estimateWorkoutBatch(plans,{weight:w}):plans;for(const r of toSave)await state.repo.save('WebWorkouts',r);await load();render();toast('Đã sao chép buổi tập.');});
@@ -1148,9 +1280,9 @@ document.addEventListener('input',e=>{if(e.target.closest('#entry-form')){if(e.t
 $('#editor').addEventListener('cancel',e=>{e.preventDefault();closeEditor();});$('#note-dialog')?.addEventListener('cancel',e=>{e.preventDefault();closeNoteDialog();});$('#confirm-dialog').addEventListener('cancel',e=>{if(state.busy)e.preventDefault();});
 async function refreshData(){if(state.busy)return;if(['cached','error'].includes(accessStage(state))){resumeFirebase();return;}if(!writable({profile:true,allowReadOnly:true}))return;if(state.mode==='firebase'&&!state.connected){location.hash='settings';return toast('Đăng nhập Google để làm mới dữ liệu.',true);}state.busy=true;try{await load({force:true});state.connectionError='';if(state.mode==='firebase'){state.initialized=true;liveSync.start(state.repo);await refreshLocalPending();}render();toast('Đã làm mới dữ liệu.');}catch(e){state.connectionError=e.message;render();toast(e.message,true);}finally{state.busy=false;}}
 // Account menu: toggle on the avatar, close on outside click or Escape.
-document.addEventListener('click',e=>{if(e.target.closest('#account-button')){state.accountOpen=!state.accountOpen;renderChrome();return;}if(state.accountOpen&&!e.target.closest('.account-menu'))closeAccount();});
+document.addEventListener('click',e=>{if(e.target.closest('#account-button')){if(state.switchingAccount)return;state.accountOpen=!state.accountOpen;renderChrome();return;}if(state.accountOpen&&!e.target.closest('.account-menu')&&!state.switchingAccount)closeAccount();});
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&state.accountOpen){closeAccount();$('#account-button')?.focus();return;}
+  if(e.key==='Escape'&&state.accountOpen&&!state.switchingAccount){closeAccount();$('#account-button')?.focus();return;}
   if(!notesFabOpen||document.querySelector('dialog[open]'))return;
   if(e.key==='Escape'){e.preventDefault();closeNotesFab();return;}
   if(e.key!=='Tab')return;
@@ -1173,7 +1305,6 @@ window.addEventListener('storage',async e=>{if(e.key===notesSeenKey(state.repo?.
 const resumeRetry=createResumeRetry({run:()=>resumeFirebase(),visible:()=>document.visibilityState!=='hidden',blocked:()=>state.busy||notesFabOpen||['#editor','#note-dialog','#confirm-dialog','#quick-dialog'].some(id=>$(id)?.open)});
 const liveSync=createLiveSync({isCurrent:repo=>state.mode==='firebase'&&state.connected&&state.repo===repo,onRows:(table,rows)=>{state.data[table]=rows;if(table==='WebProfile'&&state.repo?.ownerUid===state.repo?.uid)state.accountProfile=latestProfile(rows);render();},onError:e=>{state.connectionError='Tự đồng bộ tạm dừng: '+e.message;if(e.code==='auth/session-expired')expireSession();else resumeRetry.failed();render();}});
 setRepo(state.mode);try{await load();}catch(e){localError=e.message;}
-{const snap=state.mode==='firebase'?readSnapshot(localStorage):null;if(snap){state.cached=snap;state.data=snap.data;state.accountProfile=latestProfile(snap.data.WebProfile);}}
 render();restoreFirebase();
 if(typeof requestIdleCallback==='function')requestIdleCallback(()=>quickModLoader.preload(),{timeout:4000});
 else setTimeout(()=>quickModLoader.preload(),2500);

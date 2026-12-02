@@ -134,7 +134,11 @@ export function createQuickUI(env){
   const dialog=document.createElement('dialog');dialog.id='quick-dialog';dialog.setAttribute('aria-labelledby','quick-title');document.body.append(dialog);
   const prefersReducedMotion=()=>{try{return !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;}catch{return false;}};
   function stopDemo(){const p=demoPlayer;demoPlayer=null;p?.stop();}
-  const scope=()=>{const s=getState();return s.mode+':'+(s.repo?.ownerUid||s.repo?.key||'none');};
+  const scope=()=>{
+    const {mode,repo}=getState();
+    const {uid,ownerUid,key}=repo||{};
+    return mode+':'+(uid&&uid!==ownerUid?JSON.stringify([uid,ownerUid]):ownerUid||key||'none');
+  };
   const error=e=>{const message=quotaMessage(e)||e.message||String(e),target=$('#quick-error');if(target)target.textContent=(e.operation==='photo'?'Tải ảnh: ':'')+message;else toast(message,true);};
   const btn=(text,action,cls='',extra='')=>`<button type="button" class="button ${cls}" data-quick="${action}" ${extra}>${text}</button>`;
   const field=(label,id,value='',type='text',extra='')=>`<label class="field">${label}<input id="${id}" type="${type}" value="${esc(value)}" ${extra}></label>`;
