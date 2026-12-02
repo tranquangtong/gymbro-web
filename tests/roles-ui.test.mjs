@@ -13,6 +13,8 @@ import {
   renderLogNotes,
   renderTrainerClientsCard,
   renderAdminUsersList,
+  formatClientLoadProgress,
+  renderClientLoadOverlay,
 } from '../src/ui/roles-ui.js';
 
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -143,4 +145,57 @@ test('trainer-open-client handler sets 30-day history range and navigates to his
   assert.match(block,/state\.historyTo=today\(\)/);
   assert.match(block,/location\.hash='history'/);
   assert.doesNotMatch(block,/location\.hash='dashboard'/);
+});
+
+test('formatClientLoadProgress computes determinate percent/text and falls back to indeterminate',()=>{
+  assert.deepEqual(formatClientLoadProgress(null),{determinate:false,done:0,total:0,percent:null,text:''});
+  assert.deepEqual(formatClientLoadProgress({done:1,total:0}),{determinate:false,done:0,total:0,percent:null,text:''});
+  assert.deepEqual(formatClientLoadProgress({done:3,total:5}),{determinate:true,done:3,total:5,percent:60,text:'3/5 mục'});
+  assert.deepEqual(formatClientLoadProgress({done:9,total:5}),{determinate:true,done:5,total:5,percent:100,text:'5/5 mục'});
+  assert.deepEqual(formatClientLoadProgress({done:-2,total:5}),{determinate:true,done:0,total:5,percent:0,text:'0/5 mục'});
+});
+
+test('renderClientLoadOverlay renders indeterminate and determinate progress with escaped label',()=>{
+  const indet=renderClientLoadOverlay({label:'<client>@example.com',progress:null,esc});
+  assert.match(indet,/load-top-bar indeterminate/);
+  assert.doesNotMatch(indet,/aria-valuenow=/);
+  assert.match(indet,/Đang tải dữ liệu của &lt;client&gt;@example\.com…/);
+  assert.doesNotMatch(indet,/<client>/);
+  assert.match(indet,/load-status-meta" hidden/);
+
+  const det=renderClientLoadOverlay({label:'client@example.com',progress:{done:3,total:5},esc});
+  assert.match(det,/load-top-bar determinate/);
+  assert.match(det,/aria-valuenow="60"/);
+  assert.match(det,/style="width:60%"/);
+  assert.match(det,/3\/5 mục/);
+});
+
+test('Trainer clients card disables all Xem buttons and shows spinner on the opening client',()=>{
+  const html=renderTrainerClientsCard({
+    clients:[
+      {uid:'c1',email:'c1@example.com',display_name:'Client 1'},
+      {uid:'c2',email:'c2@example.com',display_name:'Client 2'},
+      {uid:'c3',email:'c3@example.com',display_name:'Client 3'},
+    ],
+    currentOwnerUid:'c1',
+    openingUid:'c2',
+    esc,
+    card,
+    button,
+  });
+  assert.match(html,/data-action="trainer-open-client"[^>]*data-uid="c2"[^>]*disabled aria-disabled="true" aria-busy="true"><span class="btn-spinner" aria-hidden="true"><\/span>Đang mở…<\/button>/);
+  assert.match(html,/data-action="trainer-open-client"[^>]*data-uid="c3"[^>]*disabled aria-disabled="true">Xem<\/button>/);
+  assert.doesNotMatch(html,/data-uid="c3"[^>]*aria-busy="true"/);
+});
+
+test('Admin user list disables all Mở dữ liệu buttons and shows spinner on the opening user',()=>{
+  const users=[
+    {uid:'u-admin',email:'admin@example.com',role:'admin'},
+    {uid:'u-coach',email:'coach@example.com',role:'trainer'},
+    {uid:'u-client',email:'client@example.com',role:'client'},
+  ];
+  const html=renderAdminUsersList({users,currentUid:'u-admin',canManageRoles:true,openingUid:'u-client',esc,button});
+  assert.match(html,/data-action="admin-owner"[^>]*data-uid="u-client"[^>]*disabled aria-disabled="true" aria-busy="true"><span class="btn-spinner" aria-hidden="true"><\/span>Đang mở…<\/button>/);
+  assert.match(html,/data-action="admin-owner"[^>]*data-uid="u-coach"[^>]*disabled aria-disabled="true">Mở dữ liệu<\/button>/);
+  assert.doesNotMatch(html,/data-uid="u-coach"[^>]*aria-busy="true"/);
 });

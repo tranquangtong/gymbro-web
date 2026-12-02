@@ -49,9 +49,39 @@ export function renderLogNotes({notes,canEditNote=()=>false,esc,dateLabel}){
   return `<div class="log-notes" aria-label="Nhận xét HLV">${list.map(n=>renderNoteItem(n,{canEdit:Boolean(canEditNote(n)),esc,dateLabel,showDate:true})).join('')}</div>`;
 }
 
-export function renderTrainerClientsCard({clients=[],loading=false,currentOwnerUid='',esc,card,button}){
+export function formatClientLoadProgress(progress){
+  const total=Number(progress?.total);
+  if(!Number.isFinite(total)||total<=0){
+    return {determinate:false,done:0,total:0,percent:null,text:''};
+  }
+  const safeTotal=Math.floor(total);
+  const rawDone=Number(progress?.done);
+  const done=Number.isFinite(rawDone)?Math.max(0,Math.min(safeTotal,Math.floor(rawDone))):0;
+  const percent=Math.round((done/safeTotal)*100);
+  return {determinate:true,done,total:safeTotal,percent,text:`${done}/${safeTotal} mục`};
+}
+
+export function renderClientLoadOverlay({label='',progress=null,esc}){
+  const p=formatClientLoadProgress(progress);
+  const title=label?`Đang tải dữ liệu của ${esc(label)}…`:'Đang tải dữ liệu…';
+  const ariaBar=p.determinate?` aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p.percent}"`:'';
+  const fillStyle=p.determinate?` style="width:${p.percent}%"`:'';
+  return `<div class="load-top-bar ${p.determinate?'determinate':'indeterminate'}" role="progressbar" aria-label="${title}"${ariaBar}><span class="load-top-bar-fill"${fillStyle}></span></div>`
+    +`<div class="load-status-card" role="status" aria-live="polite"><span class="btn-spinner" aria-hidden="true"></span><div class="load-status-body"><strong class="load-status-title">${title}</strong><small class="load-status-meta"${p.text?'':' hidden'}>${esc(p.text)}</small></div></div>`;
+}
+
+function openOwnerButton({text,action,cls,extra,opening,disabled,button}){
+  if(opening){
+    return button('<span class="btn-spinner" aria-hidden="true"></span>Đang mở…',action,`${cls} is-loading`.trim(),'',`${extra} disabled aria-disabled="true" aria-busy="true"`);
+  }
+  const disabledAttr=disabled?' disabled aria-disabled="true"':'';
+  return button(text,action,cls,'arrow',`${extra}${disabledAttr}`);
+}
+
+export function renderTrainerClientsCard({clients=[],loading=false,currentOwnerUid='',openingUid='',esc,card,button}){
   const tools=button('Làm mới','trainer-refresh-clients','small','refresh','type="button"');
   const subtitle=loading?'Đang tải danh sách học viên…':`${clients.length} học viên được gán`;
+  const hasOpening=Boolean(openingUid);
   let body;
   if(loading&&!clients.length){
     body='<p class="card-sub">Đang tải danh sách học viên…</p>';
@@ -64,15 +94,24 @@ export function renderTrainerClientsCard({clients=[],loading=false,currentOwnerU
       const sub=c.display_name&&c.email?c.email:`UID: ${c.uid}`;
       const actionBtn=activeClient
         ?`<div class="trainer-client-actions"><span class="chip">Đang xem</span>${button('Quay về dữ liệu của tôi','exit-client-view','small','arrow','type="button"')}</div>`
-        :button('Xem','trainer-open-client','small primary','arrow',`type="button" data-uid="${esc(c.uid)}" data-email="${esc(c.email||'')}" data-name="${esc(c.display_name||'')}"`);
+        :openOwnerButton({
+          text:'Xem',
+          action:'trainer-open-client',
+          cls:'small primary',
+          extra:`type="button" data-uid="${esc(c.uid)}" data-email="${esc(c.email||'')}" data-name="${esc(c.display_name||'')}"`,
+          opening:openingUid===c.uid,
+          disabled:hasOpening,
+          button,
+        });
       return `<div class="log-row trainer-client-row"><div class="log-info"><strong>${esc(label)}</strong><small>${esc(sub)}</small></div>${actionBtn}</div>`;
     }).join('');
   }
   return card('Học viên của tôi',subtitle,body,tools,'trainer-clients-card');
 }
 
-export function renderAdminUsersList({users=[],currentUid='',canManageRoles=false,esc,button}){
+export function renderAdminUsersList({users=[],currentUid='',canManageRoles=false,openingUid='',esc,button}){
   const trainers=users.filter(u=>u.role==='trainer');
+  const hasOpening=Boolean(openingUid);
   return users.map(u=>{
     const isSelf=u.uid===currentUid||u.role==='admin';
     const isTrainer=u.role==='trainer';
@@ -89,6 +128,15 @@ export function renderAdminUsersList({users=[],currentUid='',canManageRoles=fals
         controls+=`<label class="admin-control"><span>Huấn luyện viên</span><select class="admin-trainer-select" data-uid="${esc(u.uid)}" aria-label="Huấn luyện viên của ${esc(label)}">${options}</select></label>`;
       }
     }
-    return `<div class="log-row admin-user-row"><div class="log-info"><strong>${esc(label)}</strong><small>UID: ${esc(u.uid)}</small></div><div class="admin-user-controls">${controls}${isSelf?'':button('Mở dữ liệu','admin-owner','small','arrow',`type="button" data-uid="${esc(u.uid)}"`)}</div></div>`;
+    const openBtn=isSelf?'':openOwnerButton({
+      text:'Mở dữ liệu',
+      action:'admin-owner',
+      cls:'small',
+      extra:`type="button" data-uid="${esc(u.uid)}" data-email="${esc(u.email||'')}" data-name="${esc(u.display_name||'')}"`,
+      opening:openingUid===u.uid,
+      disabled:hasOpening,
+      button,
+    });
+    return `<div class="log-row admin-user-row"><div class="log-info"><strong>${esc(label)}</strong><small>UID: ${esc(u.uid)}</small></div><div class="admin-user-controls">${controls}${openBtn}</div></div>`;
   }).join('');
 }

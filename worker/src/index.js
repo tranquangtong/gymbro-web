@@ -4,7 +4,7 @@
 import { verifyIdToken, AuthError } from './auth.js';
 import {
   StoreError, listRecords, changesSince, saveRecords, registerUser, userRole, listUsers,
-  setUserRole, assignTrainer, unassignTrainer, hasAssignedClient, listTrainerClients,
+  setUserRole, assignTrainer, unassignTrainer, canAccessAssignedClient, listTrainerClients,
   reconcile, savePhoto, getPhoto, purgeExpiredPhotos, purgeDeletedRecords
 } from './store.js';
 
@@ -32,17 +32,25 @@ async function readJson(request) {
   try { return JSON.parse(text || '{}'); } catch { throw new StoreError('JSON không hợp lệ.'); }
 }
 
+const validUid = uid => typeof uid === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(uid);
+
 function checkedUid(uid) {
-  if (typeof uid !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(uid)) throw new StoreError('UID không hợp lệ.');
+  if (!validUid(uid)) throw new StoreError('UID không hợp lệ.');
   return uid;
 }
 
 const forbidden = (message = 'Bạn không có quyền truy cập dữ liệu này.') => new StoreError(message, 403, 'forbidden');
 
-async function authorizedOwner(db, user, role, requested, action) {
+async function authorizedOwner(db, user, requested, action) {
   const owner = requested || user.uid;
   if (user.admin || (owner === user.uid && action !== 'note')) return checkedUid(owner);
-  if (role === 'trainer' && action !== 'write' && owner !== user.uid && await hasAssignedClient(db, user.uid, checkedUid(owner))) return owner;
+  if (action !== 'write' && owner !== user.uid) {
+    if (validUid(owner)) {
+      if (await canAccessAssignedClient(db, user.uid, owner)) return owner;
+    } else if (await userRole(db, user.uid) === 'trainer') {
+      checkedUid(owner);
+    }
+  }
   throw forbidden(action === 'note' ? 'Bạn không có quyền ghi nhận xét cho tài khoản này.' : undefined);
 }
 
@@ -65,10 +73,8 @@ export async function handle(request, env, { fetchImpl = fetch, now = Date.now()
       return json({ ok: true, role }, 200, headers);
     }
 
-    const storedRole = await userRole(db, user.uid);
-    const role = user.admin ? 'admin' : storedRole;
-
     if (path === '/v1/me' && request.method === 'POST') {
+      const role = user.admin ? 'admin' : await userRole(db, user.uid);
       await registerUser(db, user);
       return json({ uid: user.uid, email: user.email, admin: user.admin, role }, 200, headers);
     }
@@ -104,35 +110,35 @@ export async function handle(request, env, { fetchImpl = fetch, now = Date.now()
       return json({ ok: true }, 200, headers);
     }
     if (path === '/v1/trainer/clients' && request.method === 'GET') {
-      if (role === 'client') throw forbidden('Chỉ huấn luyện viên được xem danh sách khách hàng.');
+      if (!user.admin && await userRole(db, user.uid) !== 'trainer') throw forbidden('Chỉ huấn luyện viên được xem danh sách khách hàng.');
       return json({ clients: user.admin ? [] : await listTrainerClients(db, user.uid) }, 200, headers);
     }
     if (path === '/v1/records' && request.method === 'GET') {
-      const owner = await authorizedOwner(db, user, role, q.get('owner'), 'read');
+      const owner = await authorizedOwner(db, user, q.get('owner'), 'read');
       return json(await listRecords(db, owner, { kind: q.get('kind'), from: q.get('from') || '', to: q.get('to') || '', cursor: q.get('cursor') || '', limit: q.get('limit') }), 200, headers);
     }
     if (path === '/v1/records' && request.method === 'POST') {
       const body = await readJson(request);
       const note = body.kind === 'CoachNotes';
-      const owner = await authorizedOwner(db, user, role, body.owner, note ? 'note' : 'write');
+      const owner = await authorizedOwner(db, user, body.owner, note ? 'note' : 'write');
       return json(await saveRecords(db, owner, body.kind, body.items, now, note ? user : null), 200, headers);
     }
     if (path === '/v1/changes' && request.method === 'GET') {
-      const owner = await authorizedOwner(db, user, role, q.get('owner'), 'read');
+      const owner = await authorizedOwner(db, user, q.get('owner'), 'read');
       return json(await changesSince(db, owner, q.get('since'), q.get('limit')), 200, headers);
     }
     if (path === '/v1/photos' && request.method === 'POST') {
       const body = await readJson(request);
-      const owner = await authorizedOwner(db, user, role, body.owner, 'write');
+      const owner = await authorizedOwner(db, user, body.owner, 'write');
       return json(await savePhoto(db, owner, body.photo, now), 200, headers);
     }
     const photoPath = path.match(/^\/v1\/photos\/([^/]+)$/);
     if (photoPath && request.method === 'GET') {
-      const owner = await authorizedOwner(db, user, role, q.get('owner'), 'read');
+      const owner = await authorizedOwner(db, user, q.get('owner'), 'read');
       return json(await getPhoto(db, owner, decodeURIComponent(photoPath[1]), now), 200, headers);
     }
     if (path === '/v1/reconcile' && request.method === 'GET') {
-      const owner = await authorizedOwner(db, user, role, q.get('owner'), 'read');
+      const owner = await authorizedOwner(db, user, q.get('owner'), 'read');
       return json(await reconcile(db, owner), 200, headers);
     }
     return json({ error: 'Không có endpoint này.' }, 404, headers);

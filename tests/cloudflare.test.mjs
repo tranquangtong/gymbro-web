@@ -88,17 +88,30 @@ test('role methods and the read-only trainer repository use the assigned owner',
   assert.equal(users.find(u => u.uid === trainer.uid).role, 'trainer');
   assert.equal(users.find(u => u.uid === client.uid).trainer_uid, trainer.uid);
   await client.save('WebMeals', meal('m1', today()));
+  await client.save('Archive', { id: 'plan', date: '2020-01-01', type: 'diet_plan', payload: { meal: 'lunch' } });
   const photo = { id: 'p1', meal_id: 'm1', data_url: 'data:image/jpeg;base64,AAAA', created_at: new Date(NOW).toISOString() };
   await client.savePhoto(photo);
 
-  const posts = [], fetch = workerFetch(e);
+  const posts = [], kinds = [], fetch = workerFetch(e);
   const repo = new CloudflareRepository(trainer.s, client.uid, { apiBase: 'https://api.test', fetchImpl: (url, init) => {
     if (init.method === 'POST') posts.push(JSON.parse(init.body));
+    const request = new URL(url);
+    if (init.method === 'GET' && request.pathname === '/v1/records') kinds.push(request.searchParams.get('kind'));
     return fetch(url, init);
   } });
   assert.equal(repo.role, 'trainer');
   assert.equal(repo.readOnly, true);
-  assert.deepEqual((await repo.load()).WebMeals.map(r => r.id), ['m1']);
+  const first = [], second = [];
+  const [data, shared] = await Promise.all([
+    repo.load({ onProgress: value => first.push(value) }),
+    repo.load({ onProgress: value => second.push(value) })
+  ]);
+  assert.deepEqual(data.WebMeals.map(r => r.id), ['m1']);
+  assert.deepEqual(data.Archive.map(r => r.id), ['plan']);
+  assert.deepEqual(kinds.sort(), ['Archive', 'CoachNotes', 'WebMeals', 'WebProfile', 'WebWorkouts']);
+  assert.deepEqual(first, [1, 2, 3, 4, 5].map(done => ({ done, total: 5 })));
+  assert.deepEqual(second, first);
+  assert.deepEqual(shared, data);
   assert.deepEqual(await repo.getPhoto('p1'), photo);
   for (const write of [
     () => repo.save('WebMeals', meal('x', today())),

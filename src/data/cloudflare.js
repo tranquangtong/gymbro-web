@@ -2,6 +2,7 @@
 // Differences by design:
 // - load() fetches a recent window of meals/workouts (plus all profile and archive rows),
 //   never the whole history; ensureRange() pages older dates in on demand.
+// - FoodLibrary loads separately on demand through loadFoods().
 // - subscribe() polls /v1/changes instead of realtime listeners.
 // - Meal photos are stored by the API for 7 days so every device sees them; a copy is cached
 //   on this device (IndexedDB) for fast, repeat viewing.
@@ -86,17 +87,27 @@ export class CloudflareRepository{
   async assignTrainer(client_uid,trainer_uid){return this.api('/v1/admin/assign',{method:'POST',body:{client_uid,trainer_uid}});}
   async unassignTrainer(client_uid){return this.api('/v1/admin/unassign',{method:'POST',body:{client_uid}});}
   async listClients(){return (await this.api('/v1/trainer/clients')).clients;}
-  async load({force=false}={}){
+  async load({force=false,onProgress}={}){
     this.check();
     if(this._cache&&!force)return clone(this._cache);
-    if(this._loadTask)return clone(await this._loadTask);
-    this._loadTask=(async()=>{try{
+    const task=this._loadTask??(this._loadTask={listeners:new Set(),promise:null});
+    if(onProgress)task.listeners.add(onProgress);
+    task.promise??=(async()=>{try{
       const recent=shiftDate(today(),-this.windowDays),from=this.loadedFrom&&(!force||this.loadedFrom<recent)?this.loadedFrom:recent,data=emptyData();data.Archive=[];
-      const parts=await Promise.all([...DATED.map(k=>this.page(k,{from}).then(r=>[k,r])),...ALL.map(k=>this.page(k).then(r=>[k,r]))]);
-      for(const [k,r] of parts)data[k]=r.rows;
-      this.seq=Math.min(...parts.map(([,r])=>r.seq));this.loadedFrom=from;this._cache=data;this.scheduleLocalPhotoUpload();return data;
+      const total=DATED.length+ALL.length;
+      let done=0;
+      const loadKind=async (kind,options)=>{
+        const {rows,seq}=await this.page(kind,options);
+        data[kind]=rows;
+        done++;
+        for(const notify of task.listeners)notify({done,total});
+        return seq;
+      };
+      const checkpoints=await Promise.all([...DATED.map(k=>loadKind(k,{from})),...ALL.map(k=>loadKind(k))]);
+      this.seq=Math.min(...checkpoints);this.loadedFrom=from;this._cache=data;this.scheduleLocalPhotoUpload();return data;
     }finally{this._loadTask=null;}})();
-    return clone(await this._loadTask);
+    try{return clone(await task.promise);}
+    finally{if(onProgress)task.listeners.delete(onProgress);}
   }
   // Pages in dated logs and notes older than the loaded window.
   async ensureRange(from){

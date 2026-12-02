@@ -40,8 +40,9 @@ export function cleanForKind(kind, record, { strict = true } = {}) {
 const isDeleted = r => r.deleted === true || String(r.deleted).toLowerCase() === 'true';
 const parse = row => ({ ...JSON.parse(row.body), id: row.id, _revision: row.updated_at });
 
+const seqQuery = db => db.prepare("SELECT value FROM counters WHERE name = 'seq'");
 export async function currentSeq(db) {
-  return (await db.prepare("SELECT value FROM counters WHERE name = 'seq'").first('value')) ?? 0;
+  return (await seqQuery(db).first('value')) ?? 0;
 }
 
 // Keyset pagination over (date, id); cursor is opaque base64 of "date|id".
@@ -55,14 +56,16 @@ function decodeCursor(c) {
 export async function listRecords(db, owner, { kind, from = '', to = '', cursor = '', limit = 500 }) {
   assertKind(kind); assertDate(from, 'Từ ngày'); assertDate(to, 'Đến ngày');
   const size = Math.max(1, Math.min(MAX_PAGE, Number(limit) || 500));
-  const seq = await currentSeq(db); // read before rows so a later change is never skipped by /changes
   const where = ['owner_uid = ?1', 'kind = ?2'], args = [owner, kind];
   if (from) { args.push(from); where.push(`date >= ?${args.length}`); }
   if (to) { args.push(to); where.push(`date <= ?${args.length}`); }
   const after = decodeCursor(cursor);
   if (after) { args.push(after.date, after.id); where.push(`(date > ?${args.length - 1} OR (date = ?${args.length - 1} AND id > ?${args.length}))`); }
   args.push(size + 1);
-  const { results } = await db.prepare(`SELECT id, date, updated_at, body FROM records WHERE ${where.join(' AND ')} ORDER BY date, id LIMIT ?${args.length}`).bind(...args).all();
+  const rowQuery = db.prepare(`SELECT id, date, updated_at, body FROM records WHERE ${where.join(' AND ')} ORDER BY date, id LIMIT ?${args.length}`).bind(...args);
+  // Use one D1 transaction so the row page and its change-feed checkpoint are consistent.
+  const [counter, { results }] = await db.batch([seqQuery(db), rowQuery]);
+  const seq = counter.results[0]?.value ?? 0;
   const page = results.slice(0, size);
   const last = page.at(-1);
   return { rows: page.map(parse), next_cursor: results.length > size ? encodeCursor(last.date, last.id) : null, seq };
@@ -182,8 +185,10 @@ export async function assignTrainer(db, clientUid, trainerUid, now) {
 export async function unassignTrainer(db, clientUid) {
   await db.prepare('DELETE FROM trainer_clients WHERE client_uid = ?1').bind(clientUid).run();
 }
-export async function hasAssignedClient(db, trainerUid, clientUid) {
-  return Boolean(await db.prepare('SELECT 1 FROM trainer_clients WHERE client_uid = ?1 AND trainer_uid = ?2').bind(clientUid, trainerUid).first());
+export async function canAccessAssignedClient(db, trainerUid, clientUid) {
+  return Boolean(await db.prepare(`SELECT 1 FROM trainer_clients tc
+    JOIN users u ON u.uid = tc.trainer_uid AND u.role = 'trainer'
+    WHERE tc.client_uid = ?1 AND tc.trainer_uid = ?2`).bind(clientUid, trainerUid).first());
 }
 export async function listTrainerClients(db, trainerUid) {
   const { results } = await db.prepare(`SELECT u.uid, u.email, u.display_name FROM trainer_clients tc

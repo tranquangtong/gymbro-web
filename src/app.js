@@ -4,7 +4,7 @@ import {installDialogViewport} from './ui/dialog-viewport.js';
 import {walkingSettings,applyWalkingSettings,isWalking} from './core/walking.js';
 import {estimateWorkoutBatch,workoutWeight} from './core/workout-kcal.js';
 import {DASHBOARD_DAYS,macroProgress,energyDays,dashboardDay,chooseDashboardDate,renderMacroDials,renderEnergyChart,renderEnergyChartCompact,updateCompactChartSelection,renderWorkoutInsight,previousSessionIndex,focusEnergyChart,energyHero,renderEnergyHero} from './ui/dashboard.js';
-import {notesForDate,notesForTarget,upcomingNotes,renderDayNotesCard,renderUpcomingNotesCard,renderLogNotes,renderTrainerClientsCard,renderAdminUsersList} from './ui/roles-ui.js';
+import {notesForDate,notesForTarget,upcomingNotes,renderDayNotesCard,renderUpcomingNotesCard,renderLogNotes,renderTrainerClientsCard,renderAdminUsersList,formatClientLoadProgress,renderClientLoadOverlay} from './ui/roles-ui.js';
 import {isProfileSkipped,markProfileSkipped,clearProfileSkip,canChooseOwnRole,canSwitchOwnRoleInSettings,resolveOnboardingStep,defaultOnboardingRole,roleSwitchConfirmCopy,PROFILE_DEMO_STEPS,PAUSE_SVG,PLAY_SVG,createOnboardingDemoPlayer,renderRoleStep,renderProfileStep,renderProfileReminder,renderSettingsRoleCard} from './ui/onboarding.js';
 import {accessStage,SESSION_MS,sessionValid,verifySession,profileDetails,profileComplete,validatePersonalProfile,estimateEnergy,estimateMacroTargets,suggestMacroGoal,currentNutritionTargets} from './data/access.js';
 import {startupMode,saveMessage,rememberRepoMode,updateLocalPending,loadCurrentData,createLiveSync,transferLocalData} from './data/sync.js';
@@ -41,7 +41,7 @@ const $=s=>document.querySelector(s);
 const nav=[['dashboard','dashboard','Hôm nay'],['eat','food','Ăn uống'],['gym','gym','Tập luyện'],['history','history','Nhật ký'],['archive','history','Tư liệu'],['settings','settings','Thêm']];
 const STORE='gymbro.v1.preferences';
 let preferences={};try{preferences=JSON.parse(localStorage.getItem(STORE)||'{}');}catch{}
-const state={mode:startupMode(preferences),data:emptyData(),repo:null,connected:false,dashboardDate:null,date:today(),calWeek:null,historyFrom:shiftDate(today(),-6),historyTo:today(),historyType:'all',historyOpen:new Set(),historyTouched:new Set(),search:'',exercise:'',busy:false,connectionError:'',initialized:false,authRestoring:true,localPending:0,accountProfile:{},trainerClients:[],trainerClientsLoaded:false,trainerClientsLoading:false,viewingClient:null,adminLoaded:false,onboardingStep:null,onboardingRole:null};
+const state={mode:startupMode(preferences),data:emptyData(),repo:null,connected:false,dashboardDate:null,date:today(),calWeek:null,historyFrom:shiftDate(today(),-6),historyTo:today(),historyType:'all',historyOpen:new Set(),historyTouched:new Set(),search:'',exercise:'',busy:false,connectionError:'',initialized:false,authRestoring:true,localPending:0,accountProfile:{},trainerClients:[],trainerClientsLoaded:false,trainerClientsLoading:false,viewingClient:null,openingOwner:null,adminLoaded:false,onboardingStep:null,onboardingRole:null};
 const isReadOnly=()=>Boolean(state.repo?.readOnly);
 const isTrainer=()=>Boolean(state.repo?.isTrainer);
 const canWriteNotes=()=>Boolean(state.connected&&typeof state.repo?.saveNote==='function'&&((state.repo?.isTrainer&&state.repo?.readOnly)||(isAdmin(state.repo?.s.auth.currentUser)&&state.repo?.ownerUid!==state.repo?.uid)));
@@ -59,6 +59,56 @@ function schedulePersist(){
 }
 let expiryTimer=null;let toastTimer,editorContext=null,noteContext=null,localError='',authVersion=0,authWatch=null;let pendingImport=null;let adminUsers=[];let bannerHtml='';let onboardingDemoPlayer=null,onboardingRoleError='',skippedProfileUid=null;
 function toast(message,error=false){clearTimeout(toastTimer);$('#toast').className='toast'+(error?' error':'');$('#toast').textContent=message;toastTimer=setTimeout(()=>{$('#toast').textContent='';$('#toast').className='';},6500);}
+function clientLoadHost(){
+  let el=$('#client-load-ui');
+  if(!el){
+    el=document.createElement('div');
+    el.id='client-load-ui';
+    el.className='client-load-ui';
+    document.body.append(el);
+  }
+  return el;
+}
+function startClientLoad(uid,label){
+  const token={uid,label:label||uid};
+  state.openingOwner=token;
+  clientLoadHost().innerHTML=renderClientLoadOverlay({label:token.label,progress:null,esc});
+  return token;
+}
+function updateClientLoad(token,progress){
+  if(state.openingOwner!==token)return;
+  const host=$('#client-load-ui');
+  if(!host)return;
+  const p=formatClientLoadProgress(progress);
+  const bar=host.querySelector('.load-top-bar'),fill=host.querySelector('.load-top-bar-fill'),meta=host.querySelector('.load-status-meta');
+  if(bar){
+    bar.classList.toggle('determinate',p.determinate);
+    bar.classList.toggle('indeterminate',!p.determinate);
+    if(p.determinate){
+      bar.setAttribute('aria-valuemin','0');
+      bar.setAttribute('aria-valuemax','100');
+      bar.setAttribute('aria-valuenow',String(p.percent));
+    }else{
+      bar.removeAttribute('aria-valuemin');
+      bar.removeAttribute('aria-valuemax');
+      bar.removeAttribute('aria-valuenow');
+    }
+  }
+  if(fill){
+    if(p.determinate)fill.style.width=`${p.percent}%`;
+    else fill.style.removeProperty('width');
+  }
+  if(meta){
+    meta.textContent=p.text;
+    meta.hidden=!p.text;
+  }
+}
+function clearClientLoad(token){
+  if(token&&state.openingOwner!==token)return;
+  state.openingOwner=null;
+  const host=$('#client-load-ui');
+  if(host)host.innerHTML='';
+}
 function route(){if(location.hash==='#admin'&&state.connected&&isAdmin(state.repo?.s.auth.currentUser))return 'admin';return nav.some(n=>n[0]===location.hash.slice(1))?location.hash.slice(1):'dashboard';}
 function remember(){try{preferences=rememberRepoMode(localStorage,STORE,preferences,state.mode==='demo'?'local':state.mode);}catch{toast('Không lưu được cài đặt trên thiết bị.',true);}}
 function setRepo(mode){if(mode!=='firebase')throw Error('Cần đăng nhập Firebase; không hỗ trợ ghi nhật ký local.');liveSync.stop();resumeRetry.reset();state.retrySession=null;clearTimeout(expiryTimer);state.mode=mode;state.localPending=0;state.connected=false;state.repo=mode==='firebase'?null:new LocalRepository(localStorage,mode==='demo'?'gymbro.v1.demo':'gymbro.v1.local');remember();}
@@ -296,7 +346,7 @@ function settingsPage(){
   }
   const roleCard=state.connected?renderSettingsRoleCard({repo:state.repo,card,esc,icon}):'';
   const trainerCard=state.connected&&isTrainer()&&typeof state.repo?.listClients==='function'
-    ?renderTrainerClientsCard({clients:state.trainerClients,loading:state.trainerClientsLoading,currentOwnerUid:state.repo.ownerUid,esc,card,button})
+    ?renderTrainerClientsCard({clients:state.trainerClients,loading:state.trainerClientsLoading,currentOwnerUid:state.repo.ownerUid,openingUid:state.openingOwner?.uid||'',esc,card,button})
     :'';
   return mod.firebaseSettings({state,bootTiming:boot.marks,profile:latestProfile(state.data.WebProfile),fmt,esc,card,button,heading,dateLabel,roleCard,trainerCard})+migrationCard();
 }
@@ -310,7 +360,7 @@ function expireSession(){
   dropCache();
   if(state.mode==='firebase'&&!state.connected){const retrying=!!state.retrySession;resumeRetry.reset();state.retrySession=null;state.authRestoring=false;if(retrying){state.connectionError='Phiên đăng nhập đã hết hạn. Hãy đăng nhập Google lại.';logoutFirebase().catch(()=>{});}render();return;}
   saveDraft();liveSync.stop();resumeRetry.reset();state.retrySession=null;clearTimeout(expiryTimer);++authVersion;state.connected=false;state.initialized=false;state.authRestoring=false;state.repo=null;state.data=emptyData();state.accountProfile={};state.localPending=0;state.onboardingStep=null;state.onboardingRole=null;stopOnboardingDemo();state.connectionError='Phiên đăng nhập đã hết hạn. Hãy đăng nhập Google lại.';
-  clearOwnerDialogs();render();logoutFirebase().catch(()=>{});
+  clearClientLoad();clearOwnerDialogs();render();logoutFirebase().catch(()=>{});
 }
 function clearOwnerDialogs(){
   scheduleSaveDraft.cancel();
@@ -606,17 +656,27 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
     if(!state.connected||!isTrainer())throw Error('Chỉ huấn luyện viên được xem dữ liệu học viên.');
     if(!writable({profile:true,allowReadOnly:true}))return;
     const targetUid=el.dataset.uid;if(!targetUid)return;
+    const label=el.dataset.email||el.dataset.name||targetUid;
     state.busy=true;
+    const token=startClientLoad(targetUid,label);
+    render();
+    let completed=false;
     try{
       const previous=state.repo,repo=createRepository(previous.s,targetUid);
-      const data=await repo.load();
+      const data=await repo.load({onProgress:p=>{if(state.repo===previous)updateClientLoad(token,p);}});
       if(state.repo!==previous)return;
       clearOwnerDialogs();
+      clearClientLoad(token);
       state.repo=repo;state.data=data;state.connectionError='';state.initialized=true;state.localPending=0;state.trainerClientsLoading=false;
       state.viewingClient={uid:targetUid,email:el.dataset.email||'',display_name:el.dataset.name||''};
       state.dashboardDate=null;state.date=today();state.calDay=null;
+      completed=true;
       liveSync.start(repo);state.historyFrom=shiftDate(today(),-29);state.historyTo=today();location.hash='history';render();
-    }finally{state.busy=false;}
+    }finally{
+      state.busy=false;
+      clearClientLoad(token);
+      if(!completed)render();
+    }
     return;
   }
   if(a==='exit-client-view'){if(!isReadOnly())return;state.busy=true;try{await switchToOwnRepo();}finally{state.busy=false;}return;}
@@ -668,16 +728,27 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
   if(a==='admin-refresh')return loadAdminUsers();
   if(a==='admin-owner'){
     if(!isAdmin(state.repo?.s.auth.currentUser))throw Error('Chỉ admin được quản trị.');
+    const targetUid=el.dataset.uid;if(!targetUid)return;
+    const label=el.dataset.email||el.dataset.name||targetUid;
     state.busy=true;
+    const token=startClientLoad(targetUid,label);
+    render();
+    let completed=false;
     try{
-      const previous=state.repo,repo=createRepository(previous.s,el.dataset.uid);
-      const data=await repo.load();
+      const previous=state.repo,repo=createRepository(previous.s,targetUid);
+      const data=await repo.load({onProgress:p=>{if(state.repo===previous)updateClientLoad(token,p);}});
       if(state.repo!==previous)return;
       clearOwnerDialogs();
+      clearClientLoad(token);
       state.repo=repo;state.data=data;state.viewingClient=null;state.connectionError='';state.initialized=true;
       if(repo.ownerUid===repo.uid)state.accountProfile=latestProfile(data.WebProfile);
+      completed=true;
       liveSync.start(repo);state.localPending=0;state.historyFrom=shiftDate(today(),-29);state.historyTo=today();location.hash='history';render();
-    }finally{state.busy=false;}
+    }finally{
+      state.busy=false;
+      clearClientLoad(token);
+      if(!completed)render();
+    }
     return;
   }
   if(a==='firebase-login')return connect();
@@ -689,7 +760,7 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
       await load();pendingImport=null;render();toast(`Đã nhập ${result.inserted} mục; bỏ qua ${result.skipped} mục đã có.`);
     });
   }
-  if(a==='disconnect'){++authVersion;resumeRetry.reset();state.retrySession=null;dropCache();clearOwnerDialogs();stopOnboardingDemo();state.trainerClients=[];state.trainerClientsLoaded=false;state.trainerClientsLoading=false;state.viewingClient=null;state.adminLoaded=false;state.onboardingStep=null;state.onboardingRole=null;adminUsers=[];await logoutFirebase();++authVersion;setRepo('firebase');state.initialized=false;state.authRestoring=false;state.data=emptyData();state.connectionError='';render();toast('Đã đăng xuất.');return;}
+  if(a==='disconnect'){++authVersion;resumeRetry.reset();state.retrySession=null;dropCache();clearClientLoad();clearOwnerDialogs();stopOnboardingDemo();state.trainerClients=[];state.trainerClientsLoaded=false;state.trainerClientsLoading=false;state.viewingClient=null;state.adminLoaded=false;state.onboardingStep=null;state.onboardingRole=null;adminUsers=[];await logoutFirebase();++authVersion;setRepo('firebase');state.initialized=false;state.authRestoring=false;state.data=emptyData();state.connectionError='';render();toast('Đã đăng xuất.');return;}
   if(a==='repeat'){
     if(!writable())return;const rows=active(state.data.WebWorkouts).filter(r=>r.kind!=='rest'&&r.date<state.date);const last=rows.map(r=>r.date).sort().at(-1);if(!last)return toast('Chưa có buổi tập trước ngày đang chọn để lặp lại.',true);const list=rows.filter(r=>r.date===last);const plans=list.map(r=>({...r,id:uid(),date:state.date,created_at:new Date().toISOString(),updated_at:new Date().toISOString(),deleted:false,kcal_burned_est:'',kcal_estimation_notes:'',_row:undefined,_revision:undefined,_originalUpdatedAt:undefined}));
     return ask('Lặp buổi tập gần nhất?',`Sao chép ${list.length} bài từ ${dateLabel(last)} sang ${dateLabel(state.date)} với số kg và reps cũ. Dùng khi bạn đã hoàn thành buổi tập; có thể sửa từng bài sau đó.`, 'Ghi lại buổi tập',async()=>{const fresh=await state.repo.load();if(active(fresh.WebWorkouts).some(r=>r.date===state.date&&r.kind==='rest'))throw Error('Ngày đang chọn được đánh dấu nghỉ. Hãy sửa mục ngày nghỉ trước.');const w=workoutWeight(fresh.WebProfile,state.date),toSave=w?estimateWorkoutBatch(plans,{weight:w}):plans;for(const r of toSave)await state.repo.save('WebWorkouts',r);await load();render();toast('Đã sao chép buổi tập.');});
@@ -851,7 +922,7 @@ window.addEventListener('pageshow',e=>{if(e.persisted)resumeFirebase();});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){scheduleSaveDraft.flush();hiddenAt??=Date.now();resumeRetry.pause();liveSync.stop();}else resumeFirebase();});
 window.addEventListener('pagehide',()=>{scheduleSaveDraft.flush();hiddenAt??=Date.now();resumeRetry.pause();liveSync.stop();});
 
-function adminPage(){if(!isAdmin(state.repo?.s.auth.currentUser))return empty('Không có quyền','Chỉ quản trị viên được mở màn hình này.');const canManageRoles=typeof state.repo?.setRole==='function'&&typeof state.repo?.assignTrainer==='function';return heading('','Quản trị','Quản lý dữ liệu, vai trò và phân công huấn luyện viên.',button('Làm mới danh sách','admin-refresh','','refresh'))+card('Tài khoản',`${adminUsers.length} tài khoản đã tải`,button('Mở dữ liệu của mình','admin-owner','primary','history',`data-uid="${esc(state.repo.uid)}"`)+renderAdminUsersList({users:adminUsers,currentUid:state.repo.uid,canManageRoles,esc,button}))+`<div class="help-box">Sau khi mở tài khoản, dùng Nhật ký để xem/sửa/xóa log, Tư liệu để sửa báo cáo và giáo án. Xóa là xóa mềm. Admin có thể đổi vai trò Học viên / Huấn luyện viên và gán HLV cho từng học viên (kể cả chính tài khoản admin); quyền admin vẫn được máy chủ kiểm tra bằng email đã xác minh trong Firebase Auth.</div>`;}
+function adminPage(){if(!isAdmin(state.repo?.s.auth.currentUser))return empty('Không có quyền','Chỉ quản trị viên được mở màn hình này.');const canManageRoles=typeof state.repo?.setRole==='function'&&typeof state.repo?.assignTrainer==='function';const openingUid=state.openingOwner?.uid||'';const ownOpening=openingUid===state.repo.uid;const ownEmail=state.repo.s.auth.currentUser?.email||'';const ownBtn=ownOpening?button('<span class="btn-spinner" aria-hidden="true"></span>Đang mở…','admin-owner','primary is-loading','',`type="button" data-uid="${esc(state.repo.uid)}" data-email="${esc(ownEmail)}" disabled aria-disabled="true" aria-busy="true"`):button('Mở dữ liệu của mình','admin-owner','primary','history',`type="button" data-uid="${esc(state.repo.uid)}" data-email="${esc(ownEmail)}"${openingUid?' disabled aria-disabled="true"':''}`);return heading('','Quản trị','Quản lý dữ liệu, vai trò và phân công huấn luyện viên.',button('Làm mới danh sách','admin-refresh','','refresh'))+card('Tài khoản',`${adminUsers.length} tài khoản đã tải`,ownBtn+renderAdminUsersList({users:adminUsers,currentUid:state.repo.uid,canManageRoles,openingUid,esc,button}))+`<div class="help-box">Sau khi mở tài khoản, dùng Nhật ký để xem/sửa/xóa log, Tư liệu để sửa báo cáo và giáo án. Xóa là xóa mềm. Admin có thể đổi vai trò Học viên / Huấn luyện viên và gán HLV cho từng học viên (kể cả chính tài khoản admin); quyền admin vẫn được máy chủ kiểm tra bằng email đã xác minh trong Firebase Auth.</div>`;}
 function openArchiveEditor(r){if(!writable()||!isAdmin(state.repo?.s.auth.currentUser))return;editorContext={table:'Archive',original:r,id:r.id,created_at:r.created_at};$('#editor').innerHTML=`<div class="dialog-inner"><div class="dialog-header"><h2 id="dialog-title">Admin · Sửa tư liệu</h2><button data-action="close-editor" class="close-button" aria-label="Đóng">${icon('close')}</button></div><form id="entry-form">${field('Ngày','date','date',r.date,'','required')}${field('Tiêu đề','archive_title','text',r.title,'','required')}<label class="field">Nội dung JSON<textarea name="archive_payload" rows="14" required>${esc(JSON.stringify(r.payload,null,2))}</textarea></label><div class="form-error" id="entry-error" role="alert"></div><div class="form-actions"><button class="button primary" type="submit">Lưu thay đổi</button></div></form></div>`;$('#editor').showModal();}
 
 function initScrollTop(){

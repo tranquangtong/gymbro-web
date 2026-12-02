@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { env, call, token, otherKeys, ADMIN, ORIGIN, T } from './worker-env.mjs';
+import { env, call, token, otherKeys, fetchImpl, ADMIN, ORIGIN, NOW, T } from './worker-env.mjs';
 import { fingerprint } from '../src/core/reconcile.js';
+import { resetKeyCache } from '../worker/src/auth.js';
+import { handle } from '../worker/src/index.js';
 
 const meal = (id, date, extra = {}) => ({ id, date, meal: 'lunch', food: 'Phở bò', portion: '1 tô', kcal: 500, protein: 30, carbs: 60, fat: 15, nutrition_source: 'estimate', created_at: date + 'T05:00:00Z', updated_at: date + 'T05:00:00Z', deleted: false, ...extra });
 
@@ -16,6 +18,27 @@ test('rejects missing, forged, foreign-project, expired and over-14-day tokens',
   const ok = await call(e, 'GET', '/v1/records?kind=WebMeals', { tok: await token() });
   assert.equal(ok.status, 200); assert.equal(ok.headers.get('access-control-allow-origin'), ORIGIN);
   assert.equal((await call(e, 'GET', '/v1/health')).status, 200);
+});
+
+test('Worker reuses Firebase signing keys across requests until max-age expires', async () => {
+  const e = env(), tok = await token();
+  let fetches = 0;
+  const getKeys = async url => {
+    fetches++;
+    const response = await fetchImpl(url);
+    response.headers.set('cache-control', 'public, max-age=1');
+    return response;
+  };
+  resetKeyCache();
+  try {
+    for (const offset of [0, 999, 1000]) {
+      const request = new Request('https://api.test/v1/records?kind=WebMeals', { headers: { authorization: 'Bearer ' + tok } });
+      assert.equal((await handle(request, e, { fetchImpl: getKeys, now: NOW + offset })).status, 200);
+      assert.equal(fetches, offset < 1000 ? 1 : 2);
+    }
+  } finally {
+    resetKeyCache();
+  }
 });
 
 test('scopes data by UID; only the verified admin can act for another owner', async () => {
@@ -204,6 +227,20 @@ test('trainers can read assigned client logs and photos; ordinary writes stay on
   assert.equal((await assign('client', 'otherCoach')).status, 200);
   assertForbidden(await run('coach', 'GET', 'records?kind=WebMeals&owner=client'));
   assert.equal((await run('otherCoach', 'GET', 'records?kind=WebMeals&owner=client')).status, 200);
+});
+
+test('assigned records still require the current trainer role', async () => {
+  const { e, run, role, assign } = await roleFixture();
+  const path = 'records?kind=WebMeals&owner=client';
+  await role('coach', 'trainer');
+  assertForbidden(await run('coach', 'GET', path));
+  await assign('client', 'coach');
+  assert.equal((await run('coach', 'GET', path)).status, 200);
+  // A stale assignment by itself cannot authorize a caller whose role has changed.
+  e.DB.db.prepare("UPDATE users SET role = 'client' WHERE uid = 'coach'").run();
+  assertForbidden(await run('coach', 'GET', path));
+  assert.equal((await run('coach', 'GET', 'records?kind=WebMeals')).status, 200);
+  assert.equal((await run('admin', 'GET', path)).status, 200);
 });
 
 test('coach note writes stamp and preserve authors, enforce revisions and sync to the client', async () => {
