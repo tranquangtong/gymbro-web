@@ -27,17 +27,17 @@ const b64urlJson = s => JSON.parse(new TextDecoder().decode(b64urlBytes(s)));
 export async function verifyIdToken(token, { projectId, adminEmail, fetchImpl = fetch, now = Date.now() }) {
   if (typeof token !== 'string' || token.split('.').length !== 3) throw new AuthError('Thiếu hoặc sai ID token. Đăng nhập lại.');
   const [h, p, s] = token.split('.');
-  let header, claims;
-  try { header = b64urlJson(h); claims = b64urlJson(p); } catch { throw new AuthError('ID token không đọc được.'); }
-  if (header.alg !== 'RS256' || !header.kid) throw new AuthError('ID token sai thuật toán.');
+  let header, claims, signature;
+  try { header = b64urlJson(h); claims = b64urlJson(p); signature = b64urlBytes(s); } catch { throw new AuthError('ID token không đọc được.'); }
+  if (header?.alg !== 'RS256' || !header.kid) throw new AuthError('ID token sai thuật toán.');
   const keys = await signingKeys(fetchImpl, now);
   const jwk = keys.get(header.kid);
   if (!jwk) { resetKeyCache(); throw new AuthError('ID token dùng khoá không còn hợp lệ. Đăng nhập lại.'); }
   const key = await crypto.subtle.importKey('jwk', { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: 'RS256', ext: true }, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
-  const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64urlBytes(s), new TextEncoder().encode(`${h}.${p}`));
+  const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, signature, new TextEncoder().encode(`${h}.${p}`));
   if (!ok) throw new AuthError('Chữ ký ID token không hợp lệ.');
   const t = Math.floor(now / 1000);
-  if (claims.aud !== projectId || claims.iss !== `https://securetoken.google.com/${projectId}`) throw new AuthError('ID token không thuộc dự án GymBro.');
+  if (!claims || claims.aud !== projectId || claims.iss !== `https://securetoken.google.com/${projectId}`) throw new AuthError('ID token không thuộc dự án GymBro.');
   if (typeof claims.exp !== 'number' || claims.exp + SKEW_S < t) throw new AuthError('ID token đã hết hạn. Tải lại trang.');
   if (typeof claims.iat !== 'number' || claims.iat - SKEW_S > t) throw new AuthError('ID token có thời điểm phát hành không hợp lệ.');
   if (typeof claims.auth_time !== 'number' || claims.auth_time - SKEW_S > t) throw new AuthError('ID token thiếu thời điểm đăng nhập.');

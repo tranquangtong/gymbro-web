@@ -4,10 +4,96 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { env, call, token, otherKeys, fetchImpl, ADMIN, ORIGIN, NOW, T } from './worker-env.mjs';
 import { fingerprint } from '../src/core/reconcile.js';
-import { resetKeyCache } from '../worker/src/auth.js';
+import { JWKS_URL, resetKeyCache } from '../worker/src/auth.js';
 import { handle } from '../worker/src/index.js';
 
 const meal = (id, date, extra = {}) => ({ id, date, meal: 'lunch', food: 'Phở bò', portion: '1 tô', kcal: 500, protein: 30, carbs: 60, fat: 15, nutrition_source: 'estimate', created_at: date + 'T05:00:00Z', updated_at: date + 'T05:00:00Z', deleted: false, ...extra });
+
+const estimatePath = '/v1/ai/meal-estimate';
+const estimatePrompt = 'Ước tính Món 1 và Món 2.\n';
+const estimateImage = 'data:image/jpeg;base64,AAAA';
+
+test('meal estimates require a Firebase token and verified admin email', async () => {
+  const e = { ...env(), GROQ_API_KEY: 'test-key' }, body = { prompt: estimatePrompt, images: [] };
+  const admin = await token({ email: ADMIN });
+  const malformed = admin.slice(0, admin.lastIndexOf('.') + 1) + '!';
+  for (const tok of [undefined, malformed, await token(), await token({ email: ADMIN, email_verified: false })]) {
+    assertForbidden(await call(e, 'POST', estimatePath, { tok, body }));
+  }
+});
+
+test('meal estimates reject invalid prompts and image lists with 400', async () => {
+  const e = { ...env(), GROQ_API_KEY: 'test-key' }, tok = await token({ email: ADMIN });
+  const prefix = 'data:image/png;base64,';
+  const oversizedImage = prefix + 'A'.repeat(8 * 1024 * 1024);
+  for (const body of [
+    {}, { prompt: ' ', images: [] }, { prompt: 1, images: [] }, { prompt: 'a'.repeat(30_001), images: [] },
+    { prompt: estimatePrompt }, { prompt: estimatePrompt, images: 'none' },
+    ...[
+      Array(4).fill(estimateImage), [42], ['https://example.com/photo.jpg'], ['data:image/gif;base64,AAAA'],
+      [prefix + 'AA$='], [prefix + 'AAA=='], [oversizedImage, oversizedImage.slice(0, 7 * 1024 * 1024 + prefix.length)],
+      [oversizedImage, oversizedImage]
+    ].map(images => ({ prompt: estimatePrompt, images }))
+  ]) {
+    assert.equal((await call(e, 'POST', estimatePath, { tok, body })).status, 400);
+  }
+});
+
+test('meal estimates return 503 if the Groq key is missing', async () => {
+  const result = await call(env(), 'POST', estimatePath, { tok: await token({ email: ADMIN }), body: { prompt: estimatePrompt, images: [] } });
+  assert.equal(result.status, 503);
+  assert.match(result.body.error, /chưa cấu hình khóa API Groq/);
+});
+
+async function estimateWithGroq(groqFetch, config = {}, images = []) {
+  const tok = await token({ email: ADMIN });
+  const request = new Request('https://api.test' + estimatePath, {
+    method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json' },
+    body: JSON.stringify({ prompt: estimatePrompt, images })
+  });
+  return handle(request, { ...env(), GROQ_API_KEY: 'test-key', ...config }, {
+    fetchImpl: (url, init) => url === JWKS_URL ? fetchImpl(url) : groqFetch(url, init), now: NOW
+  });
+}
+
+test('meal estimates send the exact prompt and ordered images to Groq and return its raw text', async () => {
+  const text = ' Ước tính\n{"m":[]}\n';
+  const images = [estimateImage, 'data:image/png;base64,YQ==', 'data:image/webp;base64,YWI='];
+  for (const GROQ_MODEL of [undefined, 'custom-vision']) {
+    const model = GROQ_MODEL || 'qwen/qwen3.8-27b';
+    const sentImages = GROQ_MODEL ? [] : images;
+    const requests = [];
+    const res = await estimateWithGroq((url, init) => {
+      requests.push({ url, init });
+      return Response.json({ choices: [{ message: { content: text } }] });
+    }, { GROQ_MODEL }, sentImages);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { text, model });
+    assert.equal(requests.length, 1);
+    const [{ url, init }] = requests;
+    assert.equal(url, 'https://api.groq.com/openai/v1/chat/completions');
+    assert.equal(init.method, 'POST');
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer test-key');
+    assert.deepEqual(JSON.parse(init.body), { model, temperature: 0.2, messages: [{ role: 'user', content: [
+      { type: 'text', text: estimatePrompt }, ...sentImages.map(url => ({ type: 'image_url', image_url: { url } }))
+    ] }] });
+  }
+});
+
+test('meal estimates pass through Groq rate limits and hide upstream errors', async () => {
+  for (const [groqFetch, status, message] of [
+    [() => new Response('upstream echoed test-key', { status: 429 }), 429, /giới hạn số lượt/],
+    [() => new Response('upstream echoed test-key', { status: 401 }), 502, /chưa trả được kết quả/],
+    [() => { throw Error('upstream echoed test-key'); }, 502, /chưa trả được kết quả/],
+    [() => Response.json({ choices: [{ message: { content: '' } }] }), 502, /chưa trả được kết quả/]
+  ]) {
+    const response = await estimateWithGroq(groqFetch);
+    assert.equal(response.status, status);
+    const body = await response.text();
+    assert.match(JSON.parse(body).error, message);
+    assert.doesNotMatch(body, /test-key/);
+  }
+});
 
 test('the multi-trainer migration preserves existing assignments and their timestamps', () => {
   const db = new DatabaseSync(':memory:');

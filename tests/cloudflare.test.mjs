@@ -13,6 +13,37 @@ async function service(claims = {}) {
 }
 const repoFor = async (e, claims, target = null, opts = {}) => new CloudflareRepository(await service(claims), target, { apiBase: 'https://api.test/', fetchImpl: workerFetch(e), ...opts });
 
+test('estimateMealsWithGroq posts the authenticated prompt and images and returns raw text', async () => {
+  const s = await service({ sub: 'admin', email: ADMIN });
+  const input = { prompt: 'Ước tính Món 1', images: ['data:image/jpeg;base64,AAAA'] };
+  const text = ' Ước tính\n{"m":[]}\n';
+  const requests = [];
+  const repo = new CloudflareRepository(s, 'user-a', { apiBase: 'https://api.test', fetchImpl: async (url, init) => {
+    requests.push({ url, init });
+    return Response.json({ text, model: 'qwen/qwen3.8-27b' });
+  } });
+  assert.equal(await repo.estimateMealsWithGroq(input), text);
+  assert.equal(requests.length, 1);
+  const [{ url, init }] = requests;
+  assert.equal(url, 'https://api.test/v1/ai/meal-estimate');
+  assert.equal(init.method, 'POST');
+  assert.equal(init.headers.authorization, 'Bearer ' + await s.auth.currentUser.getIdToken());
+  assert.deepEqual(JSON.parse(init.body), input);
+});
+
+test('estimateMealsWithGroq reports Vietnamese errors for forbidden, rate limited and failed requests', async () => {
+  const s = await service();
+  for (const [status, message] of [
+    [400, /Kiểm tra nội dung/], [403, /admin đã xác minh/], [429, /giới hạn số lượt/],
+    [503, /chưa sẵn sàng/], [502, /Không thể ước tính/]
+  ]) {
+    const repo = new CloudflareRepository(s, null, { apiBase: 'https://api.test', fetchImpl: async () =>
+      Response.json({ error: 'Internal error' }, { status })
+    });
+    await assert.rejects(() => repo.estimateMealsWithGroq({ prompt: 'Ước tính', images: [] }), { status, message });
+  }
+});
+
 test('loads a recent window, pages older dates on demand and never sends other owners data', async () => {
   const e = env(), repo = await repoFor(e, {}, null, { windowDays: 10 });
   const recent = shiftDate(today(), -2), old = shiftDate(today(), -40);
