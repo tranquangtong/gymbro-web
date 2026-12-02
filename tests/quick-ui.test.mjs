@@ -1,18 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 import {createQuickUI,ESTIMATE_HELP_KEY,shouldAutoShowHelp,createDemoPlayer} from '../src/ui/quick-ui.js';
 
 // Exercise the real composer without a browser or a live database.
 function composer(t,saved={}){
- const events={},dialogEvents={},values=new Map(),storage=new Map(Object.entries(saved));
+ const events={},dialogEvents={},values=new Map(),storage=new Map(Object.entries(saved)),toasts=[];
  const dialog={innerHTML:'',open:false,classList:{toggle(){}},setAttribute(){},addEventListener:(name,fn)=>dialogEvents[name]=fn,showModal(){this.open=true;},close(){this.open=false;},querySelector(){return null;},querySelectorAll(){return [];}};
  t.mock.method(globalThis,'setInterval',()=>0);
  const setGlobal=(key,value)=>{const old=Object.getOwnPropertyDescriptor(globalThis,key);Object.defineProperty(globalThis,key,{configurable:true,writable:true,value});t.after(()=>old?Object.defineProperty(globalThis,key,old):delete globalThis[key]);};
- setGlobal('document',{createElement:tag=>tag==='canvas'?{getContext:()=>({fillRect(){},drawImage(){}}),toDataURL:()=> 'data:image/jpeg;base64,AAAA'}:dialog,body:{append(){}},querySelector:s=>values.get(s)||null,addEventListener:(name,fn)=>events[name]=fn});
+ setGlobal('document',{createElement:tag=>tag==='canvas'?{getContext:()=>({fillRect(){},drawImage(){},measureText:()=>({width:10}),fillText(){}}),toDataURL:()=> 'data:image/jpeg;base64,AAAA',toBlob:(cb,type)=>cb(new Blob([new Uint8Array([1,2,3])],{type:type||'image/jpeg'}))}:dialog,body:{append(){}},querySelector:s=>values.get(s)||null,addEventListener:(name,fn)=>events[name]=fn});
  setGlobal('sessionStorage',{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)});
  const state={mode:'firebase',date:'2026-11-01',data:{WebProfile:[]},repo:{ownerUid:'test',uid:'test',loadFoods:async()=>[{id:'banana',name:'Chuối'}]}};
- const ui=createQuickUI({getState:()=>state,writable:()=>true,esc:v=>String(v??''),fmt:v=>String(v??''),icon:()=>'',toast:()=>{},reload:async()=>{},render(){},saveMessage:()=>''});
- return {ui,dialog,values,state,storage,events,dialogEvents,click:(action,extra={})=>events.click({target:{closest:()=>({dataset:{quick:action,...extra}})},preventDefault(){}})};
+ const ui=createQuickUI({getState:()=>state,writable:()=>true,esc:v=>String(v??''),fmt:v=>String(v??''),icon:()=>'',toast:(message,error=false)=>toasts.push({message,error}),reload:async()=>{},render(){},saveMessage:()=>''});
+ return {ui,dialog,values,state,storage,toasts,events,dialogEvents,click:(action,extra={})=>events.click({target:{closest:()=>({dataset:{quick:action,...extra}})},preventDefault(){}})};
 }
 
 test('New meal and workout composers default to compact entry, retaining selected date and draft values',async t=>{
@@ -428,4 +430,96 @@ test('Typing in the composer debounces sessionStorage writes, flushes on close, 
  await c.ui.trigger({dataset:{quick:'estimate-help'}});
  assert.match(c.dialog.innerHTML,/Cách dùng Ước tính bằng AI/);
  c.click('close');
+});
+
+test('eatPage renders Ước tính với Groq only for admin when writable and estimateMealsWithGroq is available',()=>{
+ const app=readFileSync(new URL('../src/app.js',import.meta.url),'utf8');
+ const fnSrc=app.slice(app.indexOf('function eatPage(){'),app.indexOf('\nfunction gymPage(){'));
+ const renderEat=({admin=false,readOnly=false,hasGroq=true}={})=>{
+  const user=admin?{email:'admin@example.com',emailVerified:true}:{email:'member@example.com',emailVerified:true};
+  const repo={s:{auth:{currentUser:user}},...(hasGroq?{estimateMealsWithGroq:async()=>''}:{})};
+  const ctx={
+   state:{date:'2026-11-01',repo,data:{WebMeals:[],CoachNotes:[]}},
+   isReadOnly:()=>readOnly,
+   isAdmin:u=>Boolean(u?.email==='admin@example.com'&&u?.emailVerified),
+   filtered:()=>[],
+   nutrition:()=>({knownKcal:0,kcal:0,knownProtein:0,protein:0,count:0}),
+   heading:()=>'',quickDate:()=>'',floatingLogActions:()=>'',
+   fmt:v=>String(v??''),macroValue:()=>'—',icon:n=>`<i data-i="${n}"></i>`,
+   MEALS:{lunch:'Bữa trưa'},logRow:()=>'',
+   renderDayNotesCard:()=>'',notesForDate:()=>[],canEditNote:()=>false,esc:v=>String(v??''),dateLabel:d=>d,card:()=>''
+  };
+  return runInNewContext(`${fnSrc}\neatPage();`,ctx);
+ };
+ const adminHtml=renderEat({admin:true,readOnly:false,hasGroq:true});
+ assert.match(adminHtml,/data-quick="estimate-meals"[\s\S]*data-quick="estimate-meals-groq"/);
+ assert.match(adminHtml,/class="button groq-estimate-button"[^>]*data-quick="estimate-meals-groq"/);
+ assert.match(adminHtml,/class="groq-sparkle"/);
+ assert.match(adminHtml,/Ước tính với Groq/);
+ assert.doesNotMatch(renderEat({admin:false,readOnly:false,hasGroq:true}),/estimate-meals-groq|Ước tính với Groq/);
+ assert.doesNotMatch(renderEat({admin:true,readOnly:true,hasGroq:true}),/estimate-meals-groq|Ước tính với Groq/);
+ assert.doesNotMatch(renderEat({admin:true,readOnly:false,hasGroq:false}),/estimate-meals-groq|Ước tính với Groq/);
+});
+
+test('Groq meal estimate runs prompt and photos, previews without saving, uses collage for >3 photos, and shows errors',async t=>{
+ const oldImage=Object.getOwnPropertyDescriptor(globalThis,'Image');
+ Object.defineProperty(globalThis,'Image',{configurable:true,writable:true,value:class{naturalWidth=100;naturalHeight=100;async decode(){}}});
+ t.after(()=>oldImage?Object.defineProperty(globalThis,'Image',oldImage):delete globalThis.Image);
+
+ const c=composer(t);
+ let groqCalls=[],saved=0;
+ c.state.repo.load=async()=>c.state.data;
+ c.state.repo.saveMany=async()=>{saved++;};
+ c.state.repo.getPhoto=async id=>({id,meal_id:'m1',data_url:'data:image/jpeg;base64,AAAA',created_at:new Date().toISOString()});
+
+ // 1. No meal needs estimate -> toast, no Groq call.
+ c.state.data.WebMeals=[{id:'m0',date:'2026-11-01',meal:'lunch',food:'Phở bò',kcal:500,protein:25,carbs:50,fat:15}];
+ c.state.repo.estimateMealsWithGroq=async req=>{groqCalls.push(req);return '';};
+ await c.ui.openEstimateWithGroq();
+ assert.equal(groqCalls.length,0);
+ assert.equal(c.dialog.open,false);
+ assert.match(c.toasts.at(-1).message,/Không có món cần ước tính/);
+
+ // 2. <=3 photos: sends individual labelled photo data URLs, shows loading state, parses preview without saving.
+ c.state.data.WebMeals=[{id:'m1',date:'2026-11-01',meal:'lunch',food:'Phở bò',photo_ids:['p1','p2']}];
+ let resolveGroq,groqStarted;
+ const groqReady=new Promise(resolve=>{groqStarted=resolve;});
+ c.state.repo.estimateMealsWithGroq=req=>{groqCalls.push(req);groqStarted();return new Promise(resolve=>{resolveGroq=resolve;});};
+ const pending=c.ui.openEstimateWithGroq();
+ assert.equal(c.dialog.open,true);
+ assert.match(c.dialog.innerHTML,/groq-estimate-status/);
+ assert.match(c.dialog.innerHTML,/Đang ước tính bằng Groq/);
+ await groqReady;
+ assert.equal(groqCalls.length,1);
+ assert.equal(groqCalls[0].images.length,2);
+ for(const img of groqCalls[0].images)assert.match(img,/^data:image\/jpeg;base64,/);
+ const token=groqCalls[0].prompt.match(/"r":"([^"]+)"/)?.[1];
+ assert.ok(token);
+ resolveGroq(`Ước tính:\n${JSON.stringify({r:token,m:[[1,520,26,48,22,'1 tô phở bò']]})}`);
+ await pending;
+ assert.equal(saved,0,'must not save before user taps Áp dụng');
+ assert.doesNotMatch(c.dialog.innerHTML,/groq-estimate-status/);
+ assert.match(c.dialog.innerHTML,/520 kcal/);
+ assert.match(c.dialog.innerHTML,/Áp dụng kết quả/);
+
+ // 3. >3 photos: collapses to a single collage image data URL.
+ groqCalls=[];
+ c.state.data.WebMeals=[{id:'m1',date:'2026-11-01',meal:'lunch',food:'Phở bò',photo_ids:['p1','p2','p3','p4']}];
+ c.state.repo.estimateMealsWithGroq=async req=>{
+  groqCalls.push(req);
+  const r=req.prompt.match(/"r":"([^"]+)"/)?.[1];
+  return JSON.stringify({r,m:[[1,520,26,48,22,'1 tô']]});
+ };
+ await c.ui.openEstimateWithGroq();
+ assert.equal(groqCalls.length,1);
+ assert.equal(groqCalls[0].images.length,1);
+ assert.match(groqCalls[0].images[0],/^data:image\/jpeg;base64,/);
+
+ // 4. Error from Groq clears loading and reports error message.
+ const errBox={textContent:''};
+ c.values.set('#quick-error',errBox);
+ c.state.repo.estimateMealsWithGroq=async()=>{throw Error('Groq đang giới hạn số lượt ước tính.');};
+ await c.ui.openEstimateWithGroq();
+ assert.doesNotMatch(c.dialog.innerHTML,/groq-estimate-status/);
+ assert.equal(errBox.textContent,'Groq đang giới hạn số lượt ước tính.');
 });
