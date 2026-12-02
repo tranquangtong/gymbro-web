@@ -158,6 +158,58 @@ test('role methods and the read-only trainer repository use the assigned owner',
   await assert.rejects(() => repo.saveNote({ date, text: 'Bị thu hồi' }), { code: 'forbidden' });
 });
 
+test('two trainers can access and coach a client until their own assignments are removed', async () => {
+  const e = env(), admin = await repoFor(e, { sub: 'admin', email: ADMIN });
+  const client = await repoFor(e, { sub: 'client' });
+  const first = await repoFor(e, { sub: 'trainer-z' }, client.uid);
+  const second = await repoFor(e, { sub: 'trainer-a' }, client.uid);
+  const third = await repoFor(e, { sub: 'trainer-b' }, client.uid);
+  await client.registerOwner();
+  for (const trainer of [first, second, third]) await trainer.setOwnRole('trainer');
+
+  await admin.assignTrainer(client.uid, first.uid);
+  // Give the earlier assignment an older timestamp than the fixed Worker clock.
+  e.DB.db.prepare('UPDATE trainer_clients SET created_at = ? WHERE client_uid = ? AND trainer_uid = ?').run(NOW - 1, client.uid, first.uid);
+  await admin.assignTrainer(client.uid, second.uid);
+  assert.deepEqual(await admin.assignTrainer(client.uid, first.uid), { ok: true });
+  await assert.rejects(() => admin.assignTrainer(client.uid, third.uid), {
+    status: 409, message: 'Học viên này đã có tối đa 2 huấn luyện viên.'
+  });
+
+  const clientRow = async () => {
+    const rows = (await admin.listUsers()).filter(u => u.uid === client.uid);
+    assert.equal(rows.length, 1);
+    return rows[0];
+  };
+  const assigned = await clientRow();
+  assert.deepEqual(assigned.trainer_uids, [first.uid, second.uid]);
+  assert.equal(assigned.trainer_uid, first.uid);
+
+  const date = today();
+  await client.save('WebMeals', meal('shared-meal', date));
+  for (const trainer of [first, second]) {
+    assert.deepEqual((await trainer.listClients()).map(u => u.uid), [client.uid]);
+    assert.deepEqual((await trainer.load()).WebMeals.map(r => r.id), ['shared-meal']);
+    assert.equal((await trainer.saveNote({ date, text: 'Giữ nhịp tập.' })).author_uid, trainer.uid);
+  }
+  assert.deepEqual((await client.listNotesForDate(date)).map(n => n.author_uid).sort(), [second.uid, first.uid]);
+
+  assert.deepEqual(await admin.unassignTrainer(client.uid, first.uid), { ok: true });
+  assert.deepEqual(await first.listClients(), []);
+  await assert.rejects(() => first.load({ force: true }), { status: 403 });
+  await assert.rejects(() => first.saveNote({ date, text: 'Đã hủy phân công' }), { status: 403 });
+  assert.equal((await second.saveNote({ date, text: 'Tiếp tục tập.' })).author_uid, second.uid);
+  const remaining = await clientRow();
+  assert.deepEqual(remaining.trainer_uids, [second.uid]);
+  assert.equal(remaining.trainer_uid, second.uid);
+
+  await admin.assignTrainer(client.uid, third.uid);
+  assert.deepEqual(await admin.unassignTrainer(client.uid), { ok: true });
+  const cleared = await clientRow();
+  assert.deepEqual(cleared.trainer_uids, []);
+  assert.equal(cleared.trainer_uid, '');
+});
+
 test('client sync receives notes but device transfer and bulk copy only write eligible records', async () => {
   const e = env(), admin = await repoFor(e, { sub: 'admin', email: ADMIN }, 'user-a');
   const posts = [], fetch = workerFetch(e);

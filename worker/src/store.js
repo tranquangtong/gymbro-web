@@ -163,9 +163,14 @@ export async function userRole(db, uid) {
 export async function listUsers(db, adminUid) {
   const { results } = await db.prepare(`SELECT u.uid, u.email, u.display_name, u.updated_at,
     CASE WHEN u.uid = ?1 THEN 'admin' ELSE u.role END AS role,
-    coalesce(tc.trainer_uid, '') AS trainer_uid
-    FROM users u LEFT JOIN trainer_clients tc ON tc.client_uid = u.uid ORDER BY u.email LIMIT 1000`).bind(adminUid).all();
-  return results;
+    (SELECT json_group_array(trainer_uid) FROM (
+      SELECT trainer_uid FROM trainer_clients WHERE client_uid = u.uid ORDER BY created_at, trainer_uid
+    )) AS trainer_uids
+    FROM users u ORDER BY u.email LIMIT 1000`).bind(adminUid).all();
+  return results.map(user => {
+    const trainer_uids = JSON.parse(user.trainer_uids);
+    return { ...user, trainer_uids, trainer_uid: trainer_uids[0] ?? '' };
+  });
 }
 export async function setUserRole(db, uid, role) {
   const remove = role === 'trainer' ? 'client_uid' : 'trainer_uid';
@@ -176,14 +181,23 @@ export async function setUserRole(db, uid, role) {
   if (!result.meta.changes) throw new StoreError('Không tìm thấy tài khoản.', 404);
 }
 export async function assignTrainer(db, clientUid, trainerUid, now) {
-  const result = await db.prepare(`INSERT INTO trainer_clients (client_uid, trainer_uid, created_at)
-    SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM users WHERE uid = ?1 AND role = 'client')
-    AND EXISTS (SELECT 1 FROM users WHERE uid = ?2 AND role = 'trainer')
-    ON CONFLICT (client_uid) DO UPDATE SET trainer_uid = excluded.trainer_uid, created_at = excluded.created_at`).bind(clientUid, trainerUid, now).run();
-  if (!result.meta.changes) throw new StoreError('Hãy chọn đúng tài khoản khách hàng và huấn luyện viên.', 403, 'forbidden');
+  const validRoles = `EXISTS (SELECT 1 FROM users WHERE uid = ?1 AND role = 'client')
+    AND EXISTS (SELECT 1 FROM users WHERE uid = ?2 AND role = 'trainer')`;
+  const [, { results: [status] }] = await db.batch([
+    db.prepare(`INSERT INTO trainer_clients (client_uid, trainer_uid, created_at)
+      SELECT ?1, ?2, ?3 WHERE ${validRoles}
+      AND (SELECT count(*) FROM trainer_clients WHERE client_uid = ?1) < 2
+      ON CONFLICT (client_uid, trainer_uid) DO NOTHING`).bind(clientUid, trainerUid, now),
+    db.prepare(`SELECT (${validRoles}) AS valid_roles,
+      EXISTS (SELECT 1 FROM trainer_clients WHERE client_uid = ?1 AND trainer_uid = ?2) AS assigned`).bind(clientUid, trainerUid)
+  ]);
+  if (!status.valid_roles) throw new StoreError('Hãy chọn đúng tài khoản khách hàng và huấn luyện viên.', 403, 'forbidden');
+  if (!status.assigned) throw new StoreError('Học viên này đã có tối đa 2 huấn luyện viên.', 409);
 }
-export async function unassignTrainer(db, clientUid) {
-  await db.prepare('DELETE FROM trainer_clients WHERE client_uid = ?1').bind(clientUid).run();
+export async function unassignTrainer(db, clientUid, trainerUid) {
+  const sql = 'DELETE FROM trainer_clients WHERE client_uid = ?1';
+  if (trainerUid === undefined) await db.prepare(sql).bind(clientUid).run();
+  else await db.prepare(sql + ' AND trainer_uid = ?2').bind(clientUid, trainerUid).run();
 }
 export async function canAccessAssignedClient(db, trainerUid, clientUid) {
   return Boolean(await db.prepare(`SELECT 1 FROM trainer_clients tc
