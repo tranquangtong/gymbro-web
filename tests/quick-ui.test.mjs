@@ -461,12 +461,24 @@ test('eatPage renders Ước tính với Groq only for admin when writable and e
  assert.doesNotMatch(renderEat({admin:true,readOnly:false,hasGroq:false}),/estimate-meals-groq|Ước tính với Groq/);
 });
 
-test('Groq meal estimate runs prompt and photos, previews without saving, uses collage for >3 photos, and shows errors',async t=>{
+test('Groq meal estimate sends at most one image, previews without saving, and shows errors',async t=>{
  const oldImage=Object.getOwnPropertyDescriptor(globalThis,'Image');
  Object.defineProperty(globalThis,'Image',{configurable:true,writable:true,value:class{naturalWidth=100;naturalHeight=100;async decode(){}}});
  t.after(()=>oldImage?Object.defineProperty(globalThis,'Image',oldImage):delete globalThis.Image);
 
  const c=composer(t);
+ const createElement=document.createElement;
+ t.mock.method(document,'createElement',tag=>{
+  const element=createElement(tag);
+  if(tag==='canvas'){
+   let drawn=0;
+   const context=element.getContext();
+   context.drawImage=()=>{drawn++;};
+   element.getContext=()=>context;
+   element.toBlob=(callback,type)=>callback(new Blob([String(drawn)],{type}));
+  }
+  return element;
+ });
  let groqCalls=[],saved=0;
  c.state.repo.load=async()=>c.state.data;
  c.state.repo.saveMany=async()=>{saved++;};
@@ -480,7 +492,7 @@ test('Groq meal estimate runs prompt and photos, previews without saving, uses c
  assert.equal(c.dialog.open,false);
  assert.match(c.toasts.at(-1).message,/Không có món cần ước tính/);
 
- // 2. <=3 photos: sends individual labelled photo data URLs, shows loading state, parses preview without saving.
+ // 2. Two photos are drawn into one collage, then the result is previewed without saving.
  c.state.data.WebMeals=[{id:'m1',date:'2026-11-01',meal:'lunch',food:'Phở bò',photo_ids:['p1','p2']}];
  let resolveGroq,groqStarted;
  const groqReady=new Promise(resolve=>{groqStarted=resolve;});
@@ -491,8 +503,7 @@ test('Groq meal estimate runs prompt and photos, previews without saving, uses c
  assert.match(c.dialog.innerHTML,/Đang ước tính bằng Groq/);
  await groqReady;
  assert.equal(groqCalls.length,1);
- assert.equal(groqCalls[0].images.length,2);
- for(const img of groqCalls[0].images)assert.match(img,/^data:image\/jpeg;base64,/);
+ assert.deepEqual(groqCalls[0].images,[`data:image/jpeg;base64,${btoa('2')}`]);
  const token=groqCalls[0].prompt.match(/"r":"([^"]+)"/)?.[1];
  assert.ok(token);
  resolveGroq(`Ước tính:\n${JSON.stringify({r:token,m:[[1,520,26,48,22,'1 tô phở bò']]})}`);
@@ -502,18 +513,19 @@ test('Groq meal estimate runs prompt and photos, previews without saving, uses c
  assert.match(c.dialog.innerHTML,/520 kcal/);
  assert.match(c.dialog.innerHTML,/Áp dụng kết quả/);
 
- // 3. >3 photos: collapses to a single collage image data URL.
- groqCalls=[];
- c.state.data.WebMeals=[{id:'m1',date:'2026-11-01',meal:'lunch',food:'Phở bò',photo_ids:['p1','p2','p3','p4']}];
+ // 3. No photo sends an empty list, one sends the labelled file, and four use the collage.
  c.state.repo.estimateMealsWithGroq=async req=>{
   groqCalls.push(req);
   const r=req.prompt.match(/"r":"([^"]+)"/)?.[1];
   return JSON.stringify({r,m:[[1,520,26,48,22,'1 tô']]});
  };
- await c.ui.openEstimateWithGroq();
- assert.equal(groqCalls.length,1);
- assert.equal(groqCalls[0].images.length,1);
- assert.match(groqCalls[0].images[0],/^data:image\/jpeg;base64,/);
+ for(const photoCount of [0,1,4]){
+  groqCalls=[];
+  c.state.data.WebMeals[0].photo_ids=Array.from({length:photoCount},(_,i)=>`p${i+1}`);
+  await c.ui.openEstimateWithGroq();
+  assert.equal(groqCalls.length,1);
+  assert.deepEqual(groqCalls[0].images,photoCount?[`data:image/jpeg;base64,${btoa(String(photoCount))}`]:[]);
+ }
 
  // 4. Error from Groq clears loading and reports error message.
  const errBox={textContent:''};
