@@ -8,7 +8,7 @@ import { validatePhoto } from '../../src/core/media.js';
 import { PHOTO_RETENTION_MS } from '../../src/core/photo-retention.js';
 
 export const DATED_KINDS = ['WebMeals', 'WebWorkouts', 'WebProfile', 'Archive', 'CoachNotes'];
-export const KINDS = [...DATED_KINDS, 'FoodLibrary'];
+export const KINDS = [...DATED_KINDS, 'FoodLibrary', 'ExerciseLibrary'];
 export const MAX_PAGE = 1000;
 export const MAX_WRITE = 100;
 const MAX_RECORD = 64 * 1024;
@@ -30,9 +30,9 @@ export function cleanForKind(kind, record, { strict = true } = {}) {
   try {
     if (kind === 'FoodLibrary') { const food = cleanFood(record); if (strict) validateFood(food); else if (!ID.test(String(food.id || ''))) throw Error('ID món không hợp lệ.'); return food; }
     const clean = cleanRecord(kind, record);
-    if (strict || kind === 'CoachNotes') { if (kind === 'Archive') validateArchive(clean); else validateRecord(kind, clean); }
+    if (strict || kind === 'CoachNotes' || kind === 'ExerciseLibrary') { if (kind === 'Archive') validateArchive(clean); else validateRecord(kind, clean); }
     if (!ID.test(String(clean.id || ''))) throw Error('ID bản ghi không hợp lệ.');
-    if (!DATE.test(String(clean.date || ''))) throw Error('Ngày bản ghi không hợp lệ.');
+    if (DATED_KINDS.includes(kind) && !DATE.test(String(clean.date || ''))) throw Error('Ngày bản ghi không hợp lệ.');
     return clean;
   } catch (e) { throw new StoreError(e.message || 'Bản ghi không hợp lệ.'); }
 }
@@ -119,7 +119,7 @@ export async function saveRecords(db, owner, kind, items, now = Date.now(), note
     }
     const body = JSON.stringify(clean);
     if (body.length > MAX_RECORD) throw new StoreError('Bản ghi quá lớn.', 413);
-    const date = kind === 'FoodLibrary' ? '' : clean.date, updated = String(clean.updated_at || ''), del = isDeleted(clean) ? 1 : 0;
+    const date = DATED_KINDS.includes(kind) ? clean.date : '', updated = String(clean.updated_at || ''), del = isDeleted(clean) ? 1 : 0;
     if (expected !== undefined && expected !== null && expected !== '') {
       stmts.push(db.prepare('INSERT INTO revision_guard (ok) SELECT coalesce((SELECT updated_at FROM records WHERE owner_uid = ?1 AND kind = ?2 AND id = ?3) = ?4, 0)').bind(owner, kind, clean.id, String(expected)));
     }

@@ -73,3 +73,14 @@ test('Bắn cung is offered as a timed (cardio) exercise for quick entry',()=>{
  const choice=exerciseChoices([]).find(x=>x.name==='Bắn cung');
  assert.ok(choice);assert.equal(choice.kind,'cardio');
 });
+
+test('picker merges custom exercises with history via aliases and refreshes when the library changes',()=>{
+ const date='2026-11-01',rows=[{exercise:'bat-co-chan',kind:'strength',date}];
+ const exercises=[{name:'Pogo hops',aliases:['Bật cổ chân'],kind:'bodyweight'},{name:'Mini stepper',kind:'cardio'}];
+ const choices=exerciseChoices(rows,date,exercises);
+ assert.deepEqual(choices[0],{key:'pogohops',name:'Pogo hops',aliases:['Bật cổ chân'],kind:'bodyweight',recent:true});
+ assert.equal(choices.filter(choice=>choice.key==='batcochan').length,0);
+ assert.equal(exerciseForm(choices.find(choice=>choice.key==='ministepper')).kind,'cardio');
+ assert.strictEqual(exerciseChoices(rows,date,exercises),choices);
+ assert.equal(exerciseChoices(rows,date,[]).some(choice=>choice.key==='ministepper'),false);
+});

@@ -1,13 +1,14 @@
 // Cloudflare Workers + D1 repository with the same surface as FirebaseRepository.
 // Differences by design:
-// - load() fetches a recent window of meals/workouts (plus all profile and archive rows),
+// - load() fetches a recent window of meals/workouts (plus profile, archive, notes and exercises),
 //   never the whole history; ensureRange() pages older dates in on demand.
 // - FoodLibrary loads separately on demand through loadFoods().
 // - subscribe() polls /v1/changes instead of realtime listeners.
 // - Meal photos are stored by the API for 7 days so every device sees them; a copy is cached
 //   on this device (IndexedDB) for fast, repeat viewing.
-import {SCHEMAS,active,emptyData,today,shiftDate,uid,LocalRepository} from '../core/core.js';
+import {SCHEMAS,active,emptyData,today,shiftDate,uid,LocalRepository,prepareExerciseSave} from '../core/core.js';
 import {cleanRecord} from '../core/migration.js';
+import {cleanExerciseEstimate} from '../core/workout-kcal.js';
 import {DEFAULT_FOODS,cleanFood} from '../core/quick.js';
 import {assertSession} from './access.js';
 import {withTimeout,unavailable,TRANSIENT} from './timeout.js';
@@ -19,7 +20,7 @@ import {runWhenIdle} from './idle.js';
 
 export const WINDOW_DAYS=120;
 export const POLL_MS=45000;
-const DATED=['WebMeals','WebWorkouts'],ALL=['WebProfile','Archive','CoachNotes'],TABLES=[...Object.keys(SCHEMAS),'Archive'];
+const DATED=['WebMeals','WebWorkouts'],ALL=['WebProfile','Archive','CoachNotes','ExerciseLibrary'],TABLES=[...Object.keys(SCHEMAS),'Archive'];
 const clone=v=>structuredClone(v);
 const strip=r=>{const c={...r};delete c._revision;delete c._originalUpdatedAt;return c;};
 const scheduledPhotoOwners=new Set();
@@ -179,6 +180,26 @@ export class CloudflareRepository{
   }
   async deleteNote(note){return this.saveNote({...note,deleted:true});}
   async loadFoods(){return (await this.page('FoodLibrary')).rows;}
+  async loadExercises(){return (await this.page('ExerciseLibrary')).rows;}
+  async saveExercise(exercise,options){return this.save('ExerciseLibrary',prepareExerciseSave(exercise),options);}
+  async estimateExerciseWithGroq({name,kind,notes}){
+    try{
+      const result=await this.api('/v1/ai/exercise-estimate',{method:'POST',body:{name,kind,notes},timeoutMs:60000});
+      const estimate=cleanExerciseEstimate(result);
+      if(!estimate)throw Error('Kết quả ước tính bài tập không hợp lệ.');
+      return estimate;
+    }catch(e){
+      const messages={
+        400:'Kiểm tra tên, loại và ghi chú bài tập rồi thử lại.',
+        403:'Chỉ tài khoản admin đã xác minh mới được ước tính qua Groq.',
+        413:'Yêu cầu ước tính quá lớn. Hãy rút ngắn tên hoặc ghi chú bài tập.',
+        429:'Groq đang giới hạn số lượt ước tính. Vui lòng thử lại sau.',
+        503:'Tính năng ước tính qua Groq chưa sẵn sàng. Vui lòng thử lại sau.'
+      };
+      if(e.code==='unavailable')throw e;
+      throw Object.assign(Error(messages[e.status]||'Không thể ước tính bài tập qua Groq. Vui lòng thử lại sau.'),{status:e.status,code:e.code});
+    }
+  }
   async estimateMealsWithGroq({prompt,images=[]}){
     try{
       const {text}=await this.api('/v1/ai/meal-estimate',{method:'POST',body:{prompt,images},timeoutMs:60000});

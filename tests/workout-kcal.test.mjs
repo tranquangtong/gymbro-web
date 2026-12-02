@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../src/core/core.js';
-import {estimateWorkoutBatch,strengthPreset,workoutWeight} from '../src/core/workout-kcal.js';
+import {estimateWorkoutBatch,isUnknownExercise,parseExerciseEstimate,strengthPreset,workoutWeight} from '../src/core/workout-kcal.js';
 import {parseWorkouts,makeRequest,requestPrompt,parseEstimate} from '../src/core/quick.js';
 const date='2026-10-29',rows=text=>parseWorkouts(text,{date});
 const isolation={group:'upper_isolation',met:3.5,minutes:2};
@@ -95,4 +95,47 @@ test('Archery is a timed activity at 3.5 MET (recreational, earlier Compendium 1
   const [r]=estimateWorkoutBatch([{...base,exercise}],{weight:70,overwrite:true});
   assert.equal(r.kcal_burned_est,257.3,exercise);
  }
+});
+
+test('exercise estimate parser allowlists fields and clamps numeric model output',()=>{
+ const result={kind:'assisted',group:'upper_pull',met:24,minutes_per_set:0.2,note:'  Tập mức vừa  ',extra:123};
+ assert.deepEqual(parseExerciseEstimate(JSON.stringify(result)),{kind:'assisted',group:'upper_pull',met:20,minutes_per_set:0.5,note:'Tập mức vừa'});
+ assert.deepEqual(parseExerciseEstimate(JSON.stringify({...result,kind:'cardio',group:'cardio',met:0.8,minutes_per_set:null})),
+  {kind:'cardio',group:'cardio',met:1,minutes_per_set:'',note:'Tập mức vừa'});
+ for(const change of [{kind:'rest'},{group:'cardio'},{met:null},{met:'4'},{minutes_per_set:null},{note:false}])
+  assert.equal(parseExerciseEstimate(JSON.stringify({...result,...change})),null);
+ assert.equal(parseExerciseEstimate('unparseable'),null);
+});
+
+test('unknown exercise detection recognizes built-ins, presets and custom names and aliases',()=>{
+ const exercises=[{name:'Pogo hops',aliases:['Bật cổ chân']}];
+ for(const exercise of ['Pogo hops','bat-co-chan','Pec deck fly','Step-back lunge','Đi bộ'])
+  assert.equal(isUnknownExercise({exercise,kind:'strength'},exercises),false,exercise);
+ assert.equal(isUnknownExercise({exercise:'Road running',kind:'cardio'},exercises),false);
+ assert.equal(isUnknownExercise({exercise:'Pogo hops',kind:'bodyweight'}),true);
+ assert.equal(isUnknownExercise({exercise:'Mini stepper',kind:'cardio'}),true);
+ assert.equal(isUnknownExercise({exercise:'',kind:'rest'}),false);
+});
+
+test('workout estimates use custom presets, name aliases and row-scoped overrides',()=>{
+ const exercise={name:'Pogo hops',aliases:['Bật cổ chân'],kind:'bodyweight',group:'calisthenics',met:6,minutes_per_set:3,source:'groq'};
+ const cardio={name:'Mini stepper',kind:'cardio',group:'cardio',met:5,minutes_per_set:'',source:'manual'};
+ // Nine reps makes the bodyweight reps factor 1.02. It applies to set duration and MET as before.
+ const base={kind:'bodyweight',sets_json:'[{"reps":9}]'};
+ const rows=[
+  {...base,id:'a',exercise:'bat-co-chan'},
+  {...base,id:'b',exercise:'Pogo hops'},
+  {...base,id:'c',exercise:'Heel drops'},
+  {id:'d',exercise:'Mini stepper',kind:'cardio',duration_min:20}
+ ];
+ const overrides=new Map([['c',{...exercise,met:4,minutes_per_set:2}]]);
+ const [alias,name,oneOff,stepper]=estimateWorkoutBatch(rows,{weight:70,exercises:[exercise,cardio],overrides});
+ assert.equal(alias.kcal_burned_est,22.9);
+ assert.equal(name.kcal_burned_est,alias.kcal_burned_est);
+ assert.match(alias.kcal_estimation_notes,/MET theo thư viện bài tập \(Groq\)/);
+ assert.equal(oneOff.kcal_burned_est,10.2);
+ assert.match(oneOff.kcal_estimation_notes,/MET theo ước tính riêng \(Groq\)/);
+ assert.equal(stepper.kcal_burned_est,122.5);
+ assert.match(stepper.kcal_estimation_notes,/MET theo thư viện bài tập \(thủ công\)/);
+ assert.doesNotMatch(estimateWorkoutBatch([rows[2]],{weight:70})[0].kcal_estimation_notes,/Groq/);
 });

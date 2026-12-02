@@ -11,7 +11,7 @@ import {FirebaseRepository,withFirestore,isAdmin} from './firebase.js';
 import {CloudflareRepository} from './cloudflare.js';
 import {summarize} from '../core/reconcile.js';
 
-export const KINDS=[...Object.keys(SCHEMAS).filter(k=>k!=='CoachNotes'),'Archive','FoodLibrary'];
+export const KINDS=[...Object.keys(SCHEMAS).filter(k=>!['CoachNotes','ExerciseLibrary'].includes(k)),'Archive','FoodLibrary'];
 export const KIND_LABELS={WebMeals:'Ăn uống',WebWorkouts:'Tập luyện',WebProfile:'Hồ sơ',Archive:'Tư liệu',FoodLibrary:'Thư viện món'};
 
 export function cleanForCopy(kind,row){const c=kind==='FoodLibrary'?cleanFood(row):cleanRecord(kind,row);return c;}

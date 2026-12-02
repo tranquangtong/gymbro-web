@@ -11,7 +11,7 @@ import {cleanRecord,validateArchive} from '../core/migration.js';
 
 export const ADMIN_EMAIL='tongquangtran@gmail.com';
 export const isAdmin = user => user?.emailVerified === true && user.email === ADMIN_EMAIL;
-const TABLES=[...Object.keys(SCHEMAS).filter(t=>t!=='CoachNotes'),'Archive'];
+const TABLES=[...Object.keys(SCHEMAS).filter(t=>!['CoachNotes','ExerciseLibrary'].includes(t)),'Archive'];
 let service;
 export async function firebaseService() {
   if(!service) service=withTimeout(async()=>{

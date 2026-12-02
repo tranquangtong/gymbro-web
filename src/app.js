@@ -440,7 +440,7 @@ function eatPage(){const ro=isReadOnly(),rows=filtered('WebMeals',state.date),n=
 function gymPage(){const ro=isReadOnly(),rows=filtered('WebWorkouts',state.date),summary=workoutSummary(rows),known=rows.filter(r=>num(r.kcal_burned_est)!==null),prevIndex=rows.length?previousSessionIndex(state.data.WebWorkouts,state.date):null;return heading('','Tập luyện','Một dòng cho mỗi bài. Ghi cả buổi trong một lần.',false)+`<div class="day-row">${quickDate()}${ro?'':floatingLogActions('gym')}</div>`+`<div class="day-summary"><strong>${summary.sets} <small>set</small></strong><span>${rows.filter(r=>r.kind!=='rest').length} bài · ${summary.minutes>0?fmt(summary.minutes,1)+' phút':'chưa ghi thời lượng'}</span><small>${known.length?fmt(known.reduce((s,r)=>s+Number(r.kcal_burned_est),0))+' kcal gross ước tính':'— kcal tiêu hao'}</small></div>${ro?'':`<div class="page-tools compact-tools"><button class="button" data-quick="estimate-workouts">${icon('fire')}Tính / cập nhật kcal</button>${button('Lặp buổi trước','repeat','','copy')}${button('Ngày nghỉ','rest','','moon')}</div>`}`+card('Buổi tập','',rows.length?rows.map(r=>logRow('WebWorkouts',r,true,{detail:true,prevIndex})).join(''):'<p class="card-sub">Chưa có bài tập cho ngày này.</p>')+renderDayNotesCard({date:state.date,notes:notesForDate(state.data.CoachNotes,state.date),canEditNote,esc,dateLabel,card});}
 function renderCalDayPanel(cal,day,selected,targets){
   if(!day||!selected)return '';
-  const ro=isReadOnly(),order=Object.keys(SCHEMAS).filter(t=>t!=='CoachNotes');
+  const ro=isReadOnly(),order=['WebMeals','WebWorkouts','WebProfile'];
   const items=order.flatMap(table=>active(state.data[table]).filter(r=>r.date===selected).map(r=>({table,r}))).sort((a,b)=>order.indexOf(a.table)-order.indexOf(b.table)||String(a.r.created_at).localeCompare(String(b.r.created_at)));
   return `<section class="card cal-day-panel" id="cal-day-panel"><div class="card-head"><div><h2>${dateLabel(selected,true)}</h2><p class="card-sub">${items.length} mục đã ghi</p></div>${ro?'':`<div class="page-tools compact-tools">${button('Ghi ăn uống','cal-log','','plus',`data-date="${selected}" data-target="eat"`)}${button('Ghi tập luyện','cal-log','','plus',`data-date="${selected}" data-target="gym"`)}</div>`}</div>${cal.renderDayHeadline(day,targets)}${items.length?dayLog(items):'<p class="card-sub">Chưa ghi gì cho ngày này.</p>'}</section>`;
 }
@@ -448,7 +448,7 @@ function historyResultsBody(){
   if(state.search){
     lastCalendar=null;
     const q=norm(state.search);
-    const entries=Object.keys(SCHEMAS).filter(t=>t!=='CoachNotes').flatMap(table=>active(state.data[table]).map(r=>({table,r}))).filter(({r})=>norm([r.food,r.exercise,r.notes,MEALS[r.meal]].join(' ')).includes(q)).sort((a,b)=>b.r.date.localeCompare(a.r.date)||String(b.r.created_at).localeCompare(String(a.r.created_at)));
+    const entries=['WebMeals','WebWorkouts','WebProfile'].flatMap(table=>active(state.data[table]).map(r=>({table,r}))).filter(({r})=>norm([r.food,r.exercise,r.notes,MEALS[r.meal]].join(' ')).includes(q)).sort((a,b)=>b.r.date.localeCompare(a.r.date)||String(b.r.created_at).localeCompare(String(a.r.created_at)));
     const byDate=new Map();
     for(const entry of entries){let list=byDate.get(entry.r.date);if(!list){list=[];byDate.set(entry.r.date,list);}list.push(entry);}
     const dates=[...byDate.keys()],kcalTarget=num(currentNutritionTargets(state.data.WebProfile).kcal_target);

@@ -145,8 +145,8 @@ test('role methods and the read-only trainer repository use the assigned owner',
   ]);
   assert.deepEqual(data.WebMeals.map(r => r.id), ['m1']);
   assert.deepEqual(data.Archive.map(r => r.id), ['plan']);
-  assert.deepEqual(kinds.sort(), ['Archive', 'CoachNotes', 'WebMeals', 'WebProfile', 'WebWorkouts']);
-  assert.deepEqual(first, [1, 2, 3, 4, 5].map(done => ({ done, total: 5 })));
+  assert.deepEqual(kinds.sort(), ['Archive', 'CoachNotes', 'ExerciseLibrary', 'WebMeals', 'WebProfile', 'WebWorkouts']);
+  assert.deepEqual(first, [1, 2, 3, 4, 5, 6].map(done => ({ done, total: 6 })));
   assert.deepEqual(second, first);
   assert.deepEqual(shared, data);
   assert.deepEqual(await repo.getPhoto('p1'), photo);
@@ -154,6 +154,7 @@ test('role methods and the read-only trainer repository use the assigned owner',
     () => repo.save('WebMeals', meal('x', today())),
     () => repo.saveMany('WebWorkouts', []),
     () => repo.saveFood({}),
+    () => repo.saveExercise({}),
     () => repo.seedFoods(),
     () => repo.savePhoto(photo),
     () => repo.uploadLocalPhotos(),
@@ -401,4 +402,52 @@ test('a forced reload keeps months already paged in',async()=>{
   await repo.load();repo.loadedFrom='2020-01-01';froms.length=0;
   await repo.load({force:true});
   assert.ok(froms.length>0);assert.ok(froms.every(f=>f==='2020-01-01'));
+});
+
+test('estimateExerciseWithGroq sends a text-only request and returns the validated fields', async () => {
+  const s = await service({ sub: 'admin', email: ADMIN });
+  const input = { name: 'Pogo hops', kind: 'bodyweight', notes: 'Nhẹ' };
+  const estimate = { kind: 'bodyweight', group: 'calisthenics', met: 4.5, minutes_per_set: 2, note: 'Mức nhẹ' };
+  const repo = new CloudflareRepository(s, 'user-a', { apiBase: 'https://api.test', fetchImpl: async (url, init) => {
+    assert.equal(url, 'https://api.test/v1/ai/exercise-estimate');
+    assert.equal(init.method, 'POST');
+    assert.equal(init.headers.authorization, 'Bearer ' + await s.auth.currentUser.getIdToken());
+    assert.deepEqual(JSON.parse(init.body), input);
+    return Response.json({ ...estimate, extra: 1 });
+  } });
+  assert.deepEqual(await repo.estimateExerciseWithGroq(input), estimate);
+});
+
+test('exercise estimates report Vietnamese errors for rejected requests and invalid responses', async () => {
+  const s = await service();
+  for (const [status, message] of [
+    [400, /Kiểm tra tên/], [403, /admin đã xác minh/], [413, /rút ngắn/],
+    [429, /giới hạn số lượt/], [503, /chưa sẵn sàng/], [502, /Không thể ước tính/], [200, /Không thể ước tính/]
+  ]) {
+    const repo = new CloudflareRepository(s, null, { apiBase: 'https://api.test', fetchImpl: async () =>
+      Response.json({ error: 'Internal error' }, { status })
+    });
+    await assert.rejects(() => repo.estimateExerciseWithGroq({ name: 'Pogo hops' }), message);
+  }
+});
+
+test('exercise library loads, polls, imports and saves with per-owner revisions', async () => {
+  const e = env(), phone = await repoFor(e), laptop = await repoFor(e);
+  const exercise = { id: 'mini-stepper', name: 'Mini stepper', aliases: ['Step máy'], kind: 'cardio',
+    group: 'cardio', met: 5, source: 'manual', stray: true };
+  assert.deepEqual((await phone.load()).ExerciseLibrary, []);
+  await phone.saveExercise(exercise);
+  const [initial] = await phone.loadExercises();
+  assert.equal(initial.minutes_per_set, '');
+  assert.equal(initial.stray, undefined);
+  assert.deepEqual((await phone.load()).ExerciseLibrary, [initial]);
+  assert.deepEqual((await laptop.load()).ExerciseLibrary, [initial]);
+  await phone.saveExercise({ ...initial, met: 5.5 });
+  await assert.rejects(() => laptop.saveExercise({ ...initial, met: 1 }), /thiết bị khác/);
+  assert.deepEqual([...await laptop.poll()], ['ExerciseLibrary']);
+  assert.equal((await laptop.loadAll()).ExerciseLibrary[0].met, 5.5);
+  const other = await repoFor(e, { sub: 'user-b' });
+  assert.deepEqual((await other.load()).ExerciseLibrary, []);
+  assert.deepEqual(await other.importBundle({ data: { ExerciseLibrary: [initial] } }), { inserted: 1, skipped: 0 });
+  assert.deepEqual(await other.loadExercises(), [initial]);
 });
