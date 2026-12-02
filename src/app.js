@@ -615,7 +615,7 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
       state.repo=repo;state.data=data;state.connectionError='';state.initialized=true;state.localPending=0;state.trainerClientsLoading=false;
       state.viewingClient={uid:targetUid,email:el.dataset.email||'',display_name:el.dataset.name||''};
       state.dashboardDate=null;state.date=today();state.calDay=null;
-      liveSync.start(repo);location.hash='dashboard';render();
+      liveSync.start(repo);state.historyFrom=shiftDate(today(),-29);state.historyTo=today();location.hash='history';render();
     }finally{state.busy=false;}
     return;
   }
