@@ -245,7 +245,7 @@ export function createQuickUI(env){
   }
   const schedulePersistEstimate=debounce(persistEstimateDraft,300);
   function rememberEstimate(){schedulePersistEstimate.cancel();persistEstimateDraft();}
-  function photoLabel(photo){const i=estimate.q.items.findIndex(x=>x.id===photo.meal_id);return {n:i+1,label:`Món ${i+1} · ${estimate.q.items[i]?.record.food||''}`.trim(),name:`mon${i+1}_anh${(estimate.q.items[i]?.record.photo_ids?.indexOf(photo.id)??0)+1}.jpg`};}
+  function photoLabel(photo,q=estimate.q){const i=q.items.findIndex(x=>x.id===photo.meal_id);return {n:i+1,label:`Món ${i+1} · ${q.items[i]?.record.food||''}`.trim(),name:`mon${i+1}_anh${(q.items[i]?.record.photo_ids?.indexOf(photo.id)??0)+1}.jpg`};}
   async function estimatePhotoFile(photo){const l=photoLabel(photo);try{return await labeledPhotoFile(photo,l.label,l.name);}catch{return new File([photoFile(photo)],l.name,{type:'image/jpeg'});}}
   const missingPhotoNote=n=>`${n} ảnh không còn tải được. Ảnh được giữ 7 ngày rồi tự xoá; ảnh chụp trước khi có đồng bộ ảnh chỉ nằm trên máy đã chụp. AI vẫn ước tính được từ mô tả món.`;
   async function loadEstimatePhotos(e,repo){const ids=e.q.items.flatMap(x=>x.record.photo_ids||[]);const results=await Promise.allSettled(ids.map(id=>repo.getPhoto(id)));const photos=[],missing=results.filter(r=>r.status!=='fulfilled').length;for(const r of results)if(r.status==='fulfilled')photos.push(r.value);const prev=estimate;estimate=e;const files=await Promise.all(photos.map(estimatePhotoFile));estimate=prev;return {photos,files,photoError:missing?missingPhotoNote(missing):''};}
@@ -265,12 +265,9 @@ export function createQuickUI(env){
   }
   async function estimateImagesForGroq(e){
     if(!e.photos.length)return [];
-    if(e.photos.length<=3)return Promise.all(e.files.map(blobToDataUrl));
-    const prev=estimate;estimate=e;
-    try{
-      const items=e.photos.map(p=>({photo:p,label:photoLabel(p).label}));
-      return [await blobToDataUrl(await collageBlob(items,'image/jpeg'))];
-    }finally{estimate=prev;}
+    if(e.photos.length===1)return [await blobToDataUrl(e.files[0])];
+    const items=e.photos.map(p=>({photo:p,label:photoLabel(p,e.q).label}));
+    return [await blobToDataUrl(await collageBlob(items,'image/jpeg'))];
   }
   const readStorage=()=>{try{return globalThis.localStorage;}catch{return null;}};
   const markHelpSeen=()=>{helpSeenInSession=true;try{readStorage()?.setItem?.(ESTIMATE_HELP_KEY,'1');}catch{}};

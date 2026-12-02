@@ -188,6 +188,7 @@ export class CloudflareRepository{
       const messages={
         400:'Kiểm tra nội dung ước tính và ảnh đính kèm rồi thử lại.',
         403:'Chỉ tài khoản admin đã xác minh mới được ước tính qua Groq.',
+        413:'Yêu cầu vượt giới hạn gói miễn phí của Groq. Hãy thử gửi ít ảnh hoặc ít món hơn.',
         429:'Groq đang giới hạn số lượt ước tính. Vui lòng thử lại sau.',
         503:'Tính năng ước tính qua Groq chưa sẵn sàng. Vui lòng thử lại sau.'
       };

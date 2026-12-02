@@ -59,14 +59,14 @@ async function estimateWithGroq(groqFetch, config = {}, images = []) {
 test('meal estimates send the exact prompt and ordered images to Groq and return its raw text', async () => {
   const text = ' Ước tính\n{"m":[]}\n';
   const images = [estimateImage, 'data:image/png;base64,YQ==', 'data:image/webp;base64,YWI='];
-  for (const GROQ_MODEL of [undefined, 'custom-vision']) {
+  for (const [GROQ_MODEL, GROQ_MAX_TOKENS, maxTokens] of [[undefined, undefined, 900], ['custom-vision', '750', 750]]) {
     const model = GROQ_MODEL || 'qwen/qwen3.8-27b';
     const sentImages = GROQ_MODEL ? [] : images;
     const requests = [];
     const res = await estimateWithGroq((url, init) => {
       requests.push({ url, init });
       return Response.json({ choices: [{ message: { content: text } }] });
-    }, { GROQ_MODEL }, sentImages);
+    }, { GROQ_MODEL, GROQ_MAX_TOKENS }, sentImages);
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), { text, model });
     assert.equal(requests.length, 1);
@@ -74,14 +74,16 @@ test('meal estimates send the exact prompt and ordered images to Groq and return
     assert.equal(url, 'https://api.groq.com/openai/v1/chat/completions');
     assert.equal(init.method, 'POST');
     assert.equal(new Headers(init.headers).get('authorization'), 'Bearer test-key');
-    assert.deepEqual(JSON.parse(init.body), { model, temperature: 0.2, messages: [{ role: 'user', content: [
+    assert.deepEqual(JSON.parse(init.body), { model, temperature: 0.2, max_tokens: maxTokens, reasoning_effort: 'none', messages: [{ role: 'user', content: [
       { type: 'text', text: estimatePrompt }, ...sentImages.map(url => ({ type: 'image_url', image_url: { url } }))
     ] }] });
   }
 });
 
-test('meal estimates pass through Groq rate limits and hide upstream errors', async () => {
+test('meal estimates pass through Groq size and rate limits and redact upstream diagnostics', async t => {
+  const log = t.mock.method(console, 'log', () => {});
   for (const [groqFetch, status, message] of [
+    [() => Response.json({ error: { message: `Request too large: test-key ${estimatePrompt}` } }, { status: 413 }), 413, /giới hạn gói miễn phí.*ít ảnh.*ít món/],
     [() => new Response('upstream echoed test-key', { status: 429 }), 429, /giới hạn số lượt/],
     [() => new Response('upstream echoed test-key', { status: 401 }), 502, /chưa trả được kết quả/],
     [() => { throw Error('upstream echoed test-key'); }, 502, /chưa trả được kết quả/],
@@ -93,6 +95,11 @@ test('meal estimates pass through Groq rate limits and hide upstream errors', as
     assert.match(JSON.parse(body).error, message);
     assert.doesNotMatch(body, /test-key/);
   }
+  assert.deepEqual(log.mock.calls.map(call => call.arguments[1]), [
+    { status: 413, message: 'Request too large: [redacted] [redacted]' },
+    { status: 429, message: '' },
+    { status: 401, message: '' }
+  ]);
 });
 
 test('the multi-trainer migration preserves existing assignments and their timestamps', () => {

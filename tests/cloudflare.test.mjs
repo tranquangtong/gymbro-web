@@ -31,10 +31,11 @@ test('estimateMealsWithGroq posts the authenticated prompt and images and return
   assert.deepEqual(JSON.parse(init.body), input);
 });
 
-test('estimateMealsWithGroq reports Vietnamese errors for forbidden, rate limited and failed requests', async () => {
+test('estimateMealsWithGroq reports Vietnamese errors for invalid, oversized, rate limited and failed requests', async () => {
   const s = await service();
   for (const [status, message] of [
-    [400, /Kiểm tra nội dung/], [403, /admin đã xác minh/], [429, /giới hạn số lượt/],
+    [400, /Kiểm tra nội dung/], [403, /admin đã xác minh/],
+    [413, /giới hạn gói miễn phí.*ít ảnh.*ít món/], [429, /giới hạn số lượt/],
     [503, /chưa sẵn sàng/], [502, /Không thể ước tính/]
   ]) {
     const repo = new CloudflareRepository(s, null, { apiBase: 'https://api.test', fetchImpl: async () =>
