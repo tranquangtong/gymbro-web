@@ -2,9 +2,10 @@ import {isWalking,walkingSettings,applyWalkingSettings} from '../core/walking.js
 import {exerciseChoices,exerciseForm} from './exercise-library.js';
 import {debounce} from './lazy.js';
 import {quotaMessage} from '../data/errors.js';
+import {isAdmin} from '../data/firebase.js';
 import {forgetExpiredPhotos} from '../core/photo-retention.js';
 import {purgeLocalPhotoCache} from '../data/local-extras.js';
-import {estimateWorkoutBatch,workoutWeight} from '../core/workout-kcal.js';
+import {estimateWorkoutBatch,isUnknownExercise,workoutWeight} from '../core/workout-kcal.js';
 import {today,dateLabel,uid,active,latestProfile,num,norm,MEALS,KINDS,setsOf,exerciseKey} from '../core/core.js';
 import {DEFAULT_FOODS,parseMeals,parseWorkouts,compactWorkout,ensureWorkoutDay,MEAL_UNITS,findFood,validateFood,makeRequest,requestPrompt,parseEstimate,needsMealEstimate} from '../core/quick.js';
 import {compressPhoto,copyText,photoFile,downloadFile,labeledPhotoBlob,labeledPhotoFile,canCopyImages,canShareFiles,collageBlob} from '../core/media.js';
@@ -126,11 +127,14 @@ const CHECK_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 const COPY_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 8V3H3v13h5"/></svg>';
 const PHOTO_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m21 16-5-5-6 6-3-3-4 4"/></svg>';
 const CHAT_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>';
+const GROQ_SPARKLE_SVG='<svg class="groq-sparkle" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path class="sparkle-main" d="M10 2.5L11.9 8.1L17.5 10L11.9 11.9L10 17.5L8.1 11.9L2.5 10L8.1 8.1Z"/><path class="sparkle-sub" d="M18 13.5L19.1 16.4L22 17.5L19.1 18.6L18 21.5L16.9 18.6L14 17.5L16.9 16.4Z"/></svg>';
 
 export function createQuickUI(env){
   const {getState,esc,fmt,icon,toast,writable,reload,render,saveMessage}=env,$=s=>document.querySelector(s);
   let ctx=null,estimate=null,library=[],drafts=new Map(),pendingPhotoDrafts=new Map(),busy=false,helpSeenInSession=false,demoPlayer=null;
   const readOnly=()=>Boolean(getState().repo?.readOnly);
+  const exerciseLib=(data=getState().data)=>Array.isArray(data?.ExerciseLibrary)?data.ExerciseLibrary:[];
+  const canGroqExercise=()=>{const repo=getState().repo;return !readOnly()&&isAdmin(repo?.s?.auth?.currentUser)&&typeof repo?.estimateExerciseWithGroq==='function';};
   const dialog=document.createElement('dialog');dialog.id='quick-dialog';dialog.setAttribute('aria-labelledby','quick-title');document.body.append(dialog);
   const prefersReducedMotion=()=>{try{return !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;}catch{return false;}};
   function stopDemo(){const p=demoPlayer;demoPlayer=null;p?.stop();}
@@ -176,14 +180,14 @@ export function createQuickUI(env){
     if(type==='meals')try{await foods();if(ctx?.view==='compose'&&ctx.scope===currentScope){rememberCompose();drawCompose();}}catch(e){error(Error('Chưa tải được thư viện món. '+e.message));}
   }
   function exercisePicker(){
-    const choices=exerciseChoices(getState().data.WebWorkouts,ctx.date);
+    const choices=exerciseChoices(getState().data.WebWorkouts,ctx.date,exerciseLib());
     const chip=x=>btn('+ '+esc(x.name),'insert-exercise','chip-button',`data-exercise="${esc(x.key)}" title="${esc(x.name+' · '+KINDS[x.kind])}"`);
     return `<section class="exercise-picker" aria-label="Bài tập quen"><p class="section-label">Bài tập quen</p><div class="exercise-chips">${choices.slice(0,6).map(chip).join('')}</div><details class="exercise-library"><summary>Tất cả bài tập (${choices.length})</summary><div class="exercise-library-list">${choices.map(x=>`<div>${chip(x)}<small>${esc(KINDS[x.kind])}</small></div>`).join('')}</div></details></section>`;
   }
   function renderNameSuggestions(id){
     const meal=id==='compact-food',target=$(meal?'#food-suggestions':'#exercise-suggestions');if(!target)return;
     const query=norm(meal?ctx.food:ctx.exercise),key=meal?'':exerciseKey(ctx.exercise);
-    const all=meal?(library.length?library:DEFAULT_FOODS):exerciseChoices(getState().data.WebWorkouts,ctx.date);
+    const all=meal?(library.length?library:DEFAULT_FOODS):exerciseChoices(getState().data.WebWorkouts,ctx.date,exerciseLib());
     const matches=query?all.filter(x=>norm(x.name).includes(query)||(key&&x.key.includes(key))).slice(0,5):[];
     target.hidden=!matches.length;
     target.innerHTML=matches.map(x=>meal?btn(esc(x.name),'insert-food','suggestion-button',`data-id="${esc(x.id)}"`):btn(`<span>${esc(x.name)}</span><small>${esc(KINDS[x.kind])}</small>`,'insert-exercise','suggestion-button',`data-exercise="${esc(x.key)}"`)).join('');
@@ -221,7 +225,7 @@ export function createQuickUI(env){
       ctx.preview=parseMeals(ctx.food||'',{date:ctx.date,meal:ctx.meal,foods:library.length?library:DEFAULT_FOODS,servings:ctx.amount??1,unit:ctx.unit});
     }else{
       const row=compactWorkout(ctx,{date:ctx.date}),weight=workoutWeight(getState().data.WebProfile,ctx.date);
-      ctx.preview=weight?estimateWorkoutBatch([row],{weight}):[row];
+      ctx.preview=weight?estimateWorkoutBatch([row],{weight,exercises:exerciseLib()}):[row];
     }
     drawCompose();
   }
@@ -230,7 +234,7 @@ export function createQuickUI(env){
     // Input changes remove preview, so these stable IDs also make retries safe.
     const rows=ctx.preview,repo=getState().repo,savedScope=ctx.scope;let phase='journal';busy=true;lock(true);const saveButton=dialog.querySelector('[data-quick="save"]');if(saveButton)saveButton.textContent=getState().mode==='firebase'?'Đang lưu lên '+(getState().repo?.backendName||'máy chủ')+'…':'Đang lưu trên thiết bị…';
     try{
-      if(ctx.type==='workouts'){const fresh=await repo.load();ensureWorkoutDay(active(fresh.WebWorkouts),rows);const weight=workoutWeight(fresh.WebProfile,ctx.date);if(weight){const calculated=estimateWorkoutBatch(rows,{weight});rows.splice(0,rows.length,...calculated);}}
+      if(ctx.type==='workouts'){const fresh=await repo.load();ensureWorkoutDay(active(fresh.WebWorkouts),rows);const weight=workoutWeight(fresh.WebProfile,ctx.date);if(weight){const calculated=estimateWorkoutBatch(rows,{weight,exercises:exerciseLib(fresh)});rows.splice(0,rows.length,...calculated);}}
       if(ctx.type==='meals'&&ctx.photos.length){phase='photo';const target=rows[ctx.photoTarget||0];if(!target||target.skipped)throw Error('Chọn món có tên để gắn ảnh.');for(const p of ctx.photos){if(p.meal_id!=='pending'&&p.meal_id!==target.id)p.id=uid();p.meal_id=target.id;await repo.savePhoto(p);}target.photo_ids=ctx.photos.map(p=>p.id);}
       phase='journal';scopeGuard(savedScope);await repo.saveMany(table(ctx.type),rows);schedulePersistCompose.cancel();drafts.delete(ctx.scope+ctx.type);try{sessionStorage.removeItem(draftKey(ctx.type));}catch{}
       const type=ctx.type,message=saveMessage(rows.length);ctx=null;dialog.close();toast(message);try{await reload();render();}catch(e){toast(message+' · Chưa tải lại được: '+e.message,true);}if(!['eat','gym'].includes(location.hash.slice(1)))location.hash=type==='meals'?'eat':'gym';
@@ -334,17 +338,38 @@ export function createQuickUI(env){
     if(!rows.length){toast(type==='meals'?'Không có món cần ước tính: các món đã đủ kcal và P/C/F, hoặc ngày này chưa có món.':'Lưu nhật ký trước khi xuất prompt.');return;}
     if(type==='meals'&&!opts.skipHelp&&!helpSeenInSession&&shouldAutoShowHelp(readStorage())){markHelpSeen();return showEstimateHelp({from:'start',onlyId});}
     let old=null;try{old=JSON.parse(sessionStorage.getItem(requestKey(type))||'null');}catch{}
-    estimate={type,scope:scope(),date:s.date,rows,photos:[],files:[],q:(type!=='meals'||old?.missingOnly===true)&&old?.date===s.date&&old?.scope===scope()&&old.items?.length===rows.length&&old.items.every(x=>rows.some(r=>r.id===x.id))?old:null,text:'',result:null,sessionMinutes:old?.sessionMinutes??'',photoError:''};
+    estimate={type,scope:scope(),date:s.date,rows,photos:[],files:[],q:(type!=='meals'||old?.missingOnly===true)&&old?.date===s.date&&old?.scope===scope()&&old.items?.length===rows.length&&old.items.every(x=>rows.some(r=>r.id===x.id))?old:null,text:'',result:null,sessionMinutes:old?.sessionMinutes??'',photoError:'',groqExercises:new Map()};
     try{const saved=JSON.parse(sessionStorage.getItem(requestKey(type)+'.result')||'null');if(estimate.q&&saved?.request_id===estimate.q.request_id)estimate.text=String(saved.text||'');}catch{}
     ctx={view:'estimate'};drawEstimate();
     if(estimate.q&&type==='meals'){const e=estimate,loaded=await loadEstimatePhotos(e,s.repo);if(estimate!==e||!['estimate','estimate-help'].includes(ctx?.view)||!dialog.open)return;Object.assign(e,loaded);drawEstimate();}
+  }
+  function exerciseOverrides(e){
+    const overrides=new Map();
+    if(!e?.groqExercises)return overrides;
+    for(const [id,entry] of e.groqExercises)if(entry?.result)overrides.set(id,{...entry.result,source:'groq'});
+    return overrides;
+  }
+  function renderUnknownExercises(){
+    if(!canGroqExercise()||estimate?.type!=='workouts')return '';
+    const lib=exerciseLib(),unknown=estimate.rows.filter(r=>isUnknownExercise(r,lib));
+    if(!unknown.length)return '';
+    const items=unknown.map(row=>{
+      const st=estimate.groqExercises?.get(row.id);
+      const buttonHtml=st?.loading
+        ?`<button type="button" class="button small groq-estimate-button" data-quick="estimate-exercise-groq" data-id="${esc(row.id)}" disabled><span class="btn-spinner" aria-hidden="true"></span><span>Đang ước tính…</span></button>`
+        :`<button type="button" class="button small groq-estimate-button" data-quick="estimate-exercise-groq" data-id="${esc(row.id)}">${GROQ_SPARKLE_SVG}<span>Ước tính với Groq</span></button>`;
+      const resultHtml=st?.result?`<div class="unknown-exercise-result"><p class="unknown-exercise-meta"><strong>${esc(KINDS[st.result.kind]||st.result.kind)}</strong> · ${fmt(st.result.met,1)} MET${st.result.kind!=='cardio'&&num(st.result.minutes_per_set)!==null?` · ${fmt(st.result.minutes_per_set,1)} phút/set`:''}</p>${st.result.note?`<p class="form-note unknown-exercise-note">${esc(st.result.note)}</p>`:''}<label class="checkbox-label unknown-exercise-save"><input type="checkbox" data-exercise-save="${esc(row.id)}" ${st.saveToLibrary?'checked':''}>Thêm vào danh sách bài tập để dùng lại</label></div>`:'';
+      const errHtml=st?.error?`<p class="form-error unknown-exercise-error" role="alert">${esc(st.error)}</p>`:'';
+      return `<div class="unknown-exercise-item"><div class="unknown-exercise-head"><div><strong>${esc(row.exercise)}</strong><small>${esc(KINDS[row.kind]||row.kind)}</small></div>${buttonHtml}</div>${errHtml}${resultHtml}</div>`;
+    }).join('');
+    return `<section class="unknown-exercises" aria-label="Bài chưa có trong danh sách"><p class="section-label">Bài chưa có trong danh sách</p>${items}</section>`;
   }
   function drawEstimate(){
     // While the tutorial is open, async results only update the estimate object; 'Quay lại' redraws it.
     if(ctx?.view==='estimate-help')return;
     if(estimate.type==='workouts'){
       const prompt=estimate.q?`<div class="page-tools">${btn('Tạo lại prompt','generate-prompt')}${btn('Copy prompt','copy-prompt')}</div><details class="prompt-details"><summary>Xem prompt</summary><textarea id="prompt-text" readonly rows="8">${esc(requestPrompt(estimate.q))}</textarea></details>`:btn('Tạo prompt','generate-prompt');
-      frame('Tính kcal tập luyện',`<p class="form-note">${dateLabel(estimate.date,true)} · ${estimate.rows.length} mục. Dùng cách tính GAS legacy ngay trong app, không cần AI.</p><p class="form-note">Thiếu thời gian bài tạ: dùng giả định tập + nghỉ theo từng set. Thời gian giả định chỉ phục vụ tính kcal, không ghi thành phút tập thực tế. Mức trợ lực không được xem là tạ nâng.</p>${field('Tổng phút buổi tập (không bắt buộc, gồm cả nghỉ)','session-minutes',estimate.sessionMinutes,'number','min="1" max="1440"')}${btn('Tính kcal ngay','calculate-workout','primary')}${estimate.result?preview(estimate.result,'workouts')+btn('Áp dụng kết quả','apply-estimate','primary'):''}<details class="exchange-steps"><summary>Tinh chỉnh bằng AI (tùy chọn)</summary><p class="form-note">Prompt có sẵn baseline và giả định. Không cần nhập phút để estimate bài tạ.</p>${prompt}<div class="estimate-paste">${btn('Dán & đọc kết quả','paste-estimate','primary')}<label class="field">Hoặc dán JSON AI trả về vào đây<textarea id="estimate-output" rows="5" spellcheck="false" autocapitalize="off" autocorrect="off">${esc(estimate.text)}</textarea></label>${btn('Đọc kết quả','parse-estimate')}</div></details>`);
+      frame('Tính kcal tập luyện',`<p class="form-note">${dateLabel(estimate.date,true)} · ${estimate.rows.length} mục. Dùng cách tính GAS legacy ngay trong app, không cần AI.</p><p class="form-note">Thiếu thời gian bài tạ: dùng giả định tập + nghỉ theo từng set. Thời gian giả định chỉ phục vụ tính kcal, không ghi thành phút tập thực tế. Mức trợ lực không được xem là tạ nâng.</p>${field('Tổng phút buổi tập (không bắt buộc, gồm cả nghỉ)','session-minutes',estimate.sessionMinutes,'number','min="1" max="1440"')}${renderUnknownExercises()}${btn('Tính kcal ngay','calculate-workout','primary')}${estimate.result?preview(estimate.result,'workouts')+btn('Áp dụng kết quả','apply-estimate','primary'):''}<details class="exchange-steps"><summary>Tinh chỉnh bằng AI (tùy chọn)</summary><p class="form-note">Prompt có sẵn baseline và giả định. Không cần nhập phút để estimate bài tạ.</p>${prompt}<div class="estimate-paste">${btn('Dán & đọc kết quả','paste-estimate','primary')}<label class="field">Hoặc dán JSON AI trả về vào đây<textarea id="estimate-output" rows="5" spellcheck="false" autocapitalize="off" autocorrect="off">${esc(estimate.text)}</textarea></label>${btn('Đọc kết quả','parse-estimate')}</div></details>`);
       return;
     }
     if(estimate.groqLoading){
@@ -364,12 +389,34 @@ export function createQuickUI(env){
     scopeGuard(e.scope);storeRequest(e.q);rememberEstimate();drawEstimate();
   }
   async function calculateWorkout(){
-    const e=estimate;scopeGuard(e.scope);e.sessionMinutes=$('#session-minutes')?.value||'';
+    const e=estimate;scopeGuard(e.scope);e.sessionMinutes=$('#session-minutes')?.value??e.sessionMinutes??'';
     const fresh=await getState().repo.load();scopeGuard(e.scope);const rows=e.rows.map(r=>fresh.WebWorkouts.find(x=>x.id===r.id&&!x.deleted));if(rows.some(r=>!r))throw Error('Nhật ký đã thay đổi. Đóng và mở lại.');
     e.q=makeRequest('workouts',e.date,rows,{scope:e.scope,weight:workoutWeight(fresh.WebProfile,e.date),sessionMinutes:e.sessionMinutes,method:'local'});
-    const calculated=estimateWorkoutBatch(rows,{weight:e.q.weight,sessionMinutes:e.q.sessionMinutes,overwrite:true});
+    const calculated=estimateWorkoutBatch(rows,{weight:e.q.weight,sessionMinutes:e.q.sessionMinutes,overwrite:true,exercises:exerciseLib(fresh),overrides:exerciseOverrides(e)});
     e.text=JSON.stringify({app:'GymBro',version:1,request_id:e.q.request_id,date:e.date,kind:'workouts',items:calculated.map(r=>({id:r.id,kcal_burned:num(r.kcal_burned_est),notes:r.kcal_estimation_notes}))});
     e.result=parseEstimate(e.text,e.q,rows,e.scope);storeRequest(e.q);rememberEstimate();drawEstimate();
+  }
+  async function estimateExerciseWithGroq(id){
+    if(!canGroqExercise()||estimate?.type!=='workouts')return;
+    const e=estimate,row=e.rows.find(r=>r.id===id);
+    if(!row)return;
+    const prev=e.groqExercises.get(id);
+    if(prev?.loading)return;
+    e.sessionMinutes=$('#session-minutes')?.value??e.sessionMinutes??'';
+    e.groqExercises.set(id,{loading:true,result:prev?.result||null,saveToLibrary:prev?.saveToLibrary??true,error:''});
+    drawEstimate();
+    try{
+      const result=await getState().repo.estimateExerciseWithGroq({name:row.exercise,kind:row.kind,notes:row.notes||''});
+      if(estimate!==e||!dialog.open)return;
+      scopeGuard(e.scope);
+      e.groqExercises.set(id,{loading:false,result,saveToLibrary:true,error:''});
+      try{await calculateWorkout();}catch(calcErr){if(estimate===e&&dialog.open){drawEstimate();error(calcErr);}}
+    }catch(err){
+      if(estimate!==e||!dialog.open)return;
+      const msg=quotaMessage(err)||err.message||String(err);
+      e.groqExercises.set(id,{loading:false,result:prev?.result||null,saveToLibrary:prev?.saveToLibrary??true,error:msg});
+      drawEstimate();
+    }
   }
   async function openEstimateWithGroq(){
     if(readOnly()||!writable())return;
@@ -427,7 +474,29 @@ export function createQuickUI(env){
   }
   async function applyOutput(){
     const e=estimate;scopeGuard(e.scope);if(!writable()||!e.result)return;const repo=getState().repo;busy=true;lock(true);
-    try{const data=await repo.load();const records=parseEstimate(e.text,e.q,data[table(e.type)],scope());await repo.saveMany(table(e.type),records);schedulePersistEstimate.cancel();sessionStorage.removeItem(requestKey(e.type));sessionStorage.removeItem(requestKey(e.type)+'.result');e.q=null;e.result=null;dialog.close();await reload();render();toast('Đã cập nhật '+records.length+' mục.');}finally{busy=false;lock(false);}
+    try{
+      const data=await repo.load();
+      const records=parseEstimate(e.text,e.q,data[table(e.type)],scope());
+      if(e.type==='workouts'&&e.groqExercises?.size&&typeof repo.saveExercise==='function'){
+        const existingKeys=new Set();
+        for(const ex of exerciseLib(data)){
+          const k=exerciseKey(ex.name);if(k)existingKeys.add(k);
+          for(const alias of ex.aliases||[]){const ak=exerciseKey(alias);if(ak)existingKeys.add(ak);}
+        }
+        const now=new Date().toISOString();
+        for(const [rowId,entry] of e.groqExercises){
+          if(!entry?.result||!entry.saveToLibrary)continue;
+          const row=e.rows.find(r=>r.id===rowId);
+          const name=String(row?.exercise||'').trim();
+          const key=exerciseKey(name);
+          if(!key||existingKeys.has(key))continue;
+          const {kind,group,met,minutes_per_set,note}=entry.result;
+          await repo.saveExercise({id:uid(),name:name.slice(0,120),aliases:[],kind,group,met,minutes_per_set:kind==='cardio'?'':minutes_per_set,source:'groq',source_note:String(note||'').trim().slice(0,500),updated_at:now});
+          existingKeys.add(key);
+        }
+      }
+      await repo.saveMany(table(e.type),records);schedulePersistEstimate.cancel();sessionStorage.removeItem(requestKey(e.type));sessionStorage.removeItem(requestKey(e.type)+'.result');e.q=null;e.result=null;dialog.close();await reload();render();toast('Đã cập nhật '+records.length+' mục.');
+    }finally{busy=false;lock(false);}
   }
   async function showLibrary(){
     if(readOnly()||!writable())return;
@@ -484,7 +553,7 @@ export function createQuickUI(env){
     if(a==='insert-food'){rememberCompose();const f=(library.length?library:DEFAULT_FOODS).find(f=>f.id===el.dataset.id);ctx.food=f.name;ctx.amount=1;ctx.unit='serving';ctx.preview=null;return drawCompose();}
     if(a==='insert-exercise'){
       if(ctx?.view!=='compose'||ctx.type!=='workouts')return;
-      rememberCompose();const choice=exerciseChoices(getState().data.WebWorkouts,ctx.date).find(x=>x.key===el.dataset.exercise);
+      rememberCompose();const choice=exerciseChoices(getState().data.WebWorkouts,ctx.date,exerciseLib()).find(x=>x.key===el.dataset.exercise);
       if(!choice)return;Object.assign(ctx,exerciseForm(choice),{method:'form',preview:null,incline:'',speed:''});return drawCompose();
     }
     if(a==='remove-photo'){rememberCompose();ctx.photos.splice(Number(el.dataset.index),1);return drawCompose();}
@@ -526,6 +595,7 @@ export function createQuickUI(env){
     if(a==='unlink-photo'){scopeGuard(ctx.scope);const id=ctx.photos[Number(el.dataset.index)].id,r={...ctx.record,photo_ids:ctx.record.photo_ids.filter(x=>x!==id),updated_at:new Date().toISOString(),_originalUpdatedAt:ctx.record.updated_at};await getState().repo.saveMany('WebMeals',[r]);await reload();render();ctx.record=getState().data.WebMeals.find(x=>x.id===r.id);ctx.photos=ctx.photos.filter(p=>p.id!==id);return drawPhotos();}
     if(a==='estimate-meals'||a==='estimate-workouts')return openEstimate(a==='estimate-meals'?'meals':'workouts',el.dataset.id||null);
     if(a==='estimate-meals-groq')return openEstimateWithGroq();
+    if(a==='estimate-exercise-groq')return estimateExerciseWithGroq(el.dataset.id);
     if(a==='demo-step'){demoPlayer?.goTo(Number(el.dataset.step));return;}
     if(a==='demo-toggle'){if(demoPlayer)demoPlayer.state().playing?demoPlayer.pause():demoPlayer.play();return;}
     if(a==='demo-replay'){demoPlayer?.replay();return;}
@@ -556,8 +626,8 @@ export function createQuickUI(env){
     if(e.target.id==='estimate-output'){estimate.text=e.target.value;schedulePersistEstimate();estimate.result=null;dialog.querySelector('[data-quick="apply-estimate"]')?.remove();}
     if(e.target.id==='session-minutes'&&estimate?.q){estimate.sessionMinutes=e.target.value;estimate.q=null;estimate.result=null;drawEstimate();$('#session-minutes')?.focus();}
   });
-  dialog.addEventListener('change',e=>{if(readOnly())return;if(e.target.id==='estimate-result-file'){const file=e.target.files?.[0];if(!file)return;if(file.size>200000)return error(Error('File kết quả tối đa 200 KB.'));const target=estimate;file.text().then(text=>{if(estimate!==target||ctx?.view!=='estimate')return;estimate.text=text;estimate.result=null;dialog.querySelector('[data-quick="apply-estimate"]')?.remove();$('#estimate-output').value=text;rememberEstimate();return parseOutput();}).catch(error);return;}if(['meal-photo','meal-camera','existing-photo','existing-camera'].includes(e.target.id)){const files=[...(e.target.files||[])];e.target.value='';addPhotos(files).catch(error);}if(e.target.id==='compact-exercise'&&ctx?.view==='compose'&&ctx.type==='workouts'){
-    rememberCompose();const key=exerciseKey(ctx.exercise),choice=exerciseChoices(getState().data.WebWorkouts,ctx.date).find(x=>x.key===key);
+  dialog.addEventListener('change',e=>{if(readOnly())return;if(e.target.dataset?.exerciseSave&&estimate?.type==='workouts'){const entry=estimate.groqExercises?.get(e.target.dataset.exerciseSave);if(entry)entry.saveToLibrary=Boolean(e.target.checked);return;}if(e.target.id==='estimate-result-file'){const file=e.target.files?.[0];if(!file)return;if(file.size>200000)return error(Error('File kết quả tối đa 200 KB.'));const target=estimate;file.text().then(text=>{if(estimate!==target||ctx?.view!=='estimate')return;estimate.text=text;estimate.result=null;dialog.querySelector('[data-quick="apply-estimate"]')?.remove();$('#estimate-output').value=text;rememberEstimate();return parseOutput();}).catch(error);return;}if(['meal-photo','meal-camera','existing-photo','existing-camera'].includes(e.target.id)){const files=[...(e.target.files||[])];e.target.value='';addPhotos(files).catch(error);}if(e.target.id==='compact-exercise'&&ctx?.view==='compose'&&ctx.type==='workouts'){
+    rememberCompose();const key=exerciseKey(ctx.exercise),choice=exerciseChoices(getState().data.WebWorkouts,ctx.date,exerciseLib()).find(x=>x.key===key);
     if(choice){Object.assign(ctx,exerciseForm(choice),{preview:null,incline:'',speed:''});drawCompose();}else if(isWalking(ctx.exercise)){ctx.kind='cardio';ctx.preview=null;drawCompose();}
   }if(e.target.id==='compact-kind'){rememberCompose();drawCompose();}});
   function purgeMemoryPhotos(){
