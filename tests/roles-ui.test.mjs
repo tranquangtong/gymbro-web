@@ -84,7 +84,7 @@ test('Trainer sees edit/delete controls only on own notes and no inline day add 
   assert.doesNotMatch(logHtml,/data-action="note-delete" data-id="n2"/);
 });
 
-test('Admin user list renders Admin badge with trainer select (no role select) for self, role select for trainer, and role+trainer selects for client',()=>{
+test('Admin user list renders Admin badge with two trainer selects (no role select) for self, role select for trainer, and role+trainer selects for client',()=>{
   const users=[
     {uid:'u-admin',email:'admin@example.com',role:'admin',trainer_uid:'u-coach'},
     {uid:'u-coach',email:'coach@example.com',role:'trainer',trainer_uid:null},
@@ -93,15 +93,65 @@ test('Admin user list renders Admin badge with trainer select (no role select) f
   const html=renderAdminUsersList({users,currentUid:'u-admin',canManageRoles:true,esc,button});
   assert.match(html,/role-badge admin">Admin<\/span>/);
   assert.doesNotMatch(html,/admin-role-select" data-uid="u-admin"/);
-  assert.match(html,/admin-trainer-select" data-uid="u-admin"[^>]*><option value="">Chưa gán<\/option><option value="u-coach" selected>coach@example\.com<\/option><\/select>/);
+  assert.match(html,/<span>HLV 1<\/span><select class="admin-trainer-select" data-uid="u-admin" data-slot="1" data-current="u-coach"[^>]*><option value="">Chưa gán<\/option><option value="u-coach" selected>coach@example\.com<\/option><\/select>/);
+  assert.match(html,/<span>HLV 2<\/span><select class="admin-trainer-select" data-uid="u-admin" data-slot="2" data-current=""[^>]*><option value="">Chưa gán<\/option><\/select>/);
   assert.match(html,/admin-role-select" data-uid="u-coach"/);
   assert.doesNotMatch(html,/admin-trainer-select" data-uid="u-coach"/);
   assert.match(html,/admin-role-select" data-uid="u-client"/);
-  assert.match(html,/admin-trainer-select" data-uid="u-client"/);
-  assert.match(html,/<option value="">Chưa gán<\/option>/);
-  assert.match(html,/<option value="u-coach" selected>coach@example\.com<\/option>/);
+  assert.match(html,/admin-trainer-select" data-uid="u-client" data-slot="1" data-current="u-coach"/);
+  assert.match(html,/admin-trainer-select" data-uid="u-client" data-slot="2" data-current=""/);
   assert.doesNotMatch(html,/data-action="admin-owner"[^>]*data-uid="u-admin"/);
   assert.equal((html.match(/data-action="admin-owner"/g)||[]).length,2);
+});
+
+test('Admin user list prefills HLV 1 / HLV 2 from trainer_uids (with trainer_uid fallback) and excludes the other slot trainer',()=>{
+  const users=[
+    {uid:'u-admin',email:'admin@example.com',role:'admin',trainer_uids:[]},
+    {uid:'t1',email:'t1@example.com',role:'trainer'},
+    {uid:'t2',email:'t2@example.com',role:'trainer'},
+    {uid:'t3',email:'t3@example.com',role:'trainer'},
+    {uid:'c-two',email:'two@example.com',role:'client',trainer_uids:['t1','t2'],trainer_uid:'t1'},
+    {uid:'c-one',email:'one@example.com',role:'client',trainer_uids:['t2'],trainer_uid:'t2'},
+    {uid:'c-legacy',email:'legacy@example.com',role:'client',trainer_uid:'t3'},
+  ];
+  const html=renderAdminUsersList({users,currentUid:'u-admin',canManageRoles:true,esc,button});
+  const selectHtml=(uid,slot)=>{
+    const m=html.match(new RegExp(`<select class="admin-trainer-select" data-uid="${uid}" data-slot="${slot}"[^>]*>[\\s\\S]*?<\\/select>`));
+    assert.ok(m,`select missing for ${uid} slot ${slot}`);
+    return m[0];
+  };
+
+  const two1=selectHtml('c-two',1);
+  assert.match(two1,/data-current="t1"/);
+  assert.match(two1,/<option value="t1" selected>t1@example\.com<\/option>/);
+  assert.match(two1,/<option value="t3">t3@example\.com<\/option>/);
+  assert.doesNotMatch(two1,/value="t2"/);
+
+  const two2=selectHtml('c-two',2);
+  assert.match(two2,/data-current="t2"/);
+  assert.match(two2,/<option value="t2" selected>t2@example\.com<\/option>/);
+  assert.match(two2,/<option value="t3">t3@example\.com<\/option>/);
+  assert.doesNotMatch(two2,/value="t1"/);
+
+  const one1=selectHtml('c-one',1);
+  assert.match(one1,/data-current="t2"/);
+  assert.match(one1,/<option value="t1">t1@example\.com<\/option>/);
+  assert.match(one1,/<option value="t2" selected>t2@example\.com<\/option>/);
+  assert.match(one1,/<option value="t3">t3@example\.com<\/option>/);
+
+  const one2=selectHtml('c-one',2);
+  assert.match(one2,/data-current=""/);
+  assert.match(one2,/<option value="t1">t1@example\.com<\/option>/);
+  assert.match(one2,/<option value="t3">t3@example\.com<\/option>/);
+  assert.doesNotMatch(one2,/value="t2"/);
+
+  const leg1=selectHtml('c-legacy',1);
+  assert.match(leg1,/data-current="t3"/);
+  assert.match(leg1,/<option value="t3" selected>t3@example\.com<\/option>/);
+
+  const leg2=selectHtml('c-legacy',2);
+  assert.match(leg2,/data-current=""/);
+  assert.doesNotMatch(leg2,/value="t3"/);
 });
 
 test('Legacy admin rows render account access without role or assignment selects',()=>{

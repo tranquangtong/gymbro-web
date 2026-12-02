@@ -186,8 +186,18 @@ export function renderAdminUsersList({users=[],currentUid='',canManageRoles=fals
         controls+=`<label class="admin-control"><span>Vai trò</span><select class="admin-role-select" data-uid="${esc(u.uid)}" aria-label="Vai trò của ${esc(label)}"><option value="client" ${!isTrainer?'selected':''}>Học viên</option><option value="trainer" ${isTrainer?'selected':''}>Huấn luyện viên</option></select></label>`;
       }
       if(!isTrainer){
-        const options=`<option value="">Chưa gán</option>`+trainers.map(t=>`<option value="${esc(t.uid)}" ${u.trainer_uid===t.uid?'selected':''}>${esc(t.email||t.display_name||t.uid)}</option>`).join('');
-        controls+=`<label class="admin-control"><span>Huấn luyện viên</span><select class="admin-trainer-select" data-uid="${esc(u.uid)}" aria-label="Huấn luyện viên của ${esc(label)}">${options}</select></label>`;
+        const assigned=Array.isArray(u.trainer_uids)
+          ?[...new Set(u.trainer_uids.filter(Boolean))].slice(0,2)
+          :(u.trainer_uid?[u.trainer_uid]:[]);
+        const slots=[assigned[0]||'',assigned[1]||''];
+        controls+=slots.map((current,i)=>{
+          const other=slots[1-i],slotNum=i+1;
+          const options='<option value="">Chưa gán</option>'+trainers
+            .filter(t=>!other||t.uid!==other)
+            .map(t=>`<option value="${esc(t.uid)}"${current===t.uid?' selected':''}>${esc(t.email||t.display_name||t.uid)}</option>`)
+            .join('');
+          return `<label class="admin-control"><span>HLV ${slotNum}</span><select class="admin-trainer-select" data-uid="${esc(u.uid)}" data-slot="${slotNum}" data-current="${esc(current)}" aria-label="HLV ${slotNum} của ${esc(label)}">${options}</select></label>`;
+        }).join('');
       }
     }
     const openBtn=isSelf?'':openOwnerButton({

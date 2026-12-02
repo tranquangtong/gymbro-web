@@ -1424,7 +1424,12 @@ async function handleAdminChange(t){
     message='Đã cập nhật vai trò.';
   }else{
     if(typeof repo.assignTrainer!=='function'||typeof repo.unassignTrainer!=='function')return;
-    update=()=>value?repo.assignTrainer(uidTarget,value):repo.unassignTrainer(uidTarget);
+    const current=t.dataset.current||'';
+    if(value===current)return;
+    update=async()=>{
+      if(current)await repo.unassignTrainer(uidTarget,current);
+      if(value)await repo.assignTrainer(uidTarget,value);
+    };
     message=value?'Đã gán huấn luyện viên.':'Đã gỡ huấn luyện viên.';
   }
   state.busy=true;t.disabled=true;
@@ -1433,7 +1438,12 @@ async function handleAdminChange(t){
     const users=await repo.listUsers();
     if(state.repo!==repo)return;
     adminUsers=users;toast(message);
-  }catch(err){if(state.repo===repo)toast(firebaseError(err),true);}
+  }catch(err){
+    if(state.repo===repo){
+      toast(firebaseError(err),true);
+      try{const users=await repo.listUsers();if(state.repo===repo)adminUsers=users;}catch{}
+    }
+  }
   finally{state.busy=false;if(state.repo===repo)render();}
 }
 document.addEventListener('change',e=>{const t=e.target;if(t.classList?.contains('admin-role-select')||t.classList?.contains('admin-trainer-select')){void handleAdminChange(t);return;}if(t.id==='dashboard-date'){try{state.dashboardDate=chooseDashboardDate(t.value,today(),{allowFuture:canWriteNotes()});render();ensureDashboardRange();}catch(e){toast(e.message,true);}return;}if(t.id==='migration-file'){selectImport(t.files[0]);return;}if(t.closest('#entry-form')){updateForm();saveDraft();return;}if(t.id==='log-date'){if(!t.value)return;state.date=t.value;render();return ensureRange(state.date);}if(t.id==='progress-exercise'){state.exercise=t.value;return render();}if(t.id==='cal-month'){calendarLoader.load().then(cal=>{if(cal.validMonth(t.value)&&(canWriteNotes()||t.value<=cal.monthOf(today()))){clearNoteHighlight();state.calMonth=t.value;state.calDay=null;render();ensureRange(cal.shiftMonth(t.value,-1)+'-01');}}).catch(err=>toast(err.message,true));return;}});
@@ -1535,7 +1545,7 @@ window.addEventListener('pageshow',e=>{if(e.persisted)resumeFirebase();});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){scheduleSaveDraft.flush();hiddenAt??=Date.now();resumeRetry.pause();liveSync.stop();}else resumeFirebase();});
 window.addEventListener('pagehide',()=>{scheduleSaveDraft.flush();hiddenAt??=Date.now();resumeRetry.pause();liveSync.stop();});
 
-function adminPage(){if(!isAdmin(state.repo?.s.auth.currentUser))return empty('Không có quyền','Chỉ quản trị viên được mở màn hình này.');const canManageRoles=typeof state.repo?.setRole==='function'&&typeof state.repo?.assignTrainer==='function';const openingUid=state.openingOwner?.uid||'';const ownOpening=openingUid===state.repo.uid;const ownEmail=state.repo.s.auth.currentUser?.email||'';const ownBtn=ownOpening?button('<span class="btn-spinner" aria-hidden="true"></span>Đang mở…','admin-owner','primary is-loading','',`type="button" data-uid="${esc(state.repo.uid)}" data-email="${esc(ownEmail)}" disabled aria-disabled="true" aria-busy="true"`):button('Mở dữ liệu của mình','admin-owner','primary','history',`type="button" data-uid="${esc(state.repo.uid)}" data-email="${esc(ownEmail)}"${openingUid?' disabled aria-disabled="true"':''}`);return heading('','Quản trị','Quản lý dữ liệu, vai trò và phân công huấn luyện viên.',button('Làm mới danh sách','admin-refresh','','refresh'))+card('Tài khoản',`${adminUsers.length} tài khoản đã tải`,ownBtn+renderAdminUsersList({users:adminUsers,currentUid:state.repo.uid,canManageRoles,openingUid,esc,button}))+`<div class="help-box">Sau khi mở tài khoản, dùng Nhật ký để xem/sửa/xóa log, Tư liệu để sửa báo cáo và giáo án. Xóa là xóa mềm. Admin có thể đổi vai trò Học viên / Huấn luyện viên và gán HLV cho từng học viên (kể cả chính tài khoản admin); quyền admin vẫn được máy chủ kiểm tra bằng email đã xác minh trong Firebase Auth.</div>`;}
+function adminPage(){if(!isAdmin(state.repo?.s.auth.currentUser))return empty('Không có quyền','Chỉ quản trị viên được mở màn hình này.');const canManageRoles=typeof state.repo?.setRole==='function'&&typeof state.repo?.assignTrainer==='function';const openingUid=state.openingOwner?.uid||'';const ownOpening=openingUid===state.repo.uid;const ownEmail=state.repo.s.auth.currentUser?.email||'';const ownBtn=ownOpening?button('<span class="btn-spinner" aria-hidden="true"></span>Đang mở…','admin-owner','primary is-loading','',`type="button" data-uid="${esc(state.repo.uid)}" data-email="${esc(ownEmail)}" disabled aria-disabled="true" aria-busy="true"`):button('Mở dữ liệu của mình','admin-owner','primary','history',`type="button" data-uid="${esc(state.repo.uid)}" data-email="${esc(ownEmail)}"${openingUid?' disabled aria-disabled="true"':''}`);return heading('','Quản trị','Quản lý dữ liệu, vai trò và phân công huấn luyện viên.',button('Làm mới danh sách','admin-refresh','','refresh'))+card('Tài khoản',`${adminUsers.length} tài khoản đã tải`,ownBtn+renderAdminUsersList({users:adminUsers,currentUid:state.repo.uid,canManageRoles,openingUid,esc,button}))+`<div class="help-box">Sau khi mở tài khoản, dùng Nhật ký để xem/sửa/xóa log, Tư liệu để sửa báo cáo và giáo án. Xóa là xóa mềm. Admin có thể đổi vai trò Học viên / Huấn luyện viên và gán tối đa 2 HLV cho từng học viên (kể cả chính tài khoản admin); quyền admin vẫn được máy chủ kiểm tra bằng email đã xác minh trong Firebase Auth.</div>`;}
 function openArchiveEditor(r){if(!writable()||!isAdmin(state.repo?.s.auth.currentUser))return;editorContext={table:'Archive',original:r,id:r.id,created_at:r.created_at};$('#editor').innerHTML=`<div class="dialog-inner"><div class="dialog-header"><h2 id="dialog-title">Admin · Sửa tư liệu</h2><button data-action="close-editor" class="close-button" aria-label="Đóng">${icon('close')}</button></div><form id="entry-form">${field('Ngày','date','date',r.date,'','required')}${field('Tiêu đề','archive_title','text',r.title,'','required')}<label class="field">Nội dung JSON<textarea name="archive_payload" rows="14" required>${esc(JSON.stringify(r.payload,null,2))}</textarea></label><div class="form-error" id="entry-error" role="alert"></div><div class="form-actions"><button class="button primary" type="submit">Lưu thay đổi</button></div></form></div>`;$('#editor').showModal();}
 
 function initScrollTop(){
