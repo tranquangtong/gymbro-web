@@ -11,8 +11,13 @@ import {
   latestNoteTimestamp,
   noteTargetLabel,
   groupClientNotes,
+  trainerHistoryNotes,
+  canEnterToSend,
+  trainerComposerHint,
+  shouldSubmitOnEnter,
   formatBadgeCount,
   renderNotesFabButton,
+  renderTrainerNotesHistory,
   renderTrainerNotesPanel,
   renderClientNotesPanel,
 } from '../src/ui/notes-fab.js';
@@ -143,4 +148,71 @@ test('renderClientNotesPanel groups notes, highlights unread, escapes text, and 
   assert.match(html,/Cả ngày/);
   assert.doesNotMatch(html,/data-action="note-(open|edit|delete)"/);
   assert.doesNotMatch(html,/<textarea/);
+});
+
+test('trainerHistoryNotes filters active notes and sorts newest first',()=>{
+  const notes=[
+    {id:'n1',date:'2026-12-01',text:'Old',updated_at:'2026-12-01T08:00:00Z',deleted:false},
+    {id:'n2',date:'2026-12-03',text:'Newest',updated_at:'2026-12-03T10:00:00Z',deleted:false},
+    {id:'n3',date:'2026-12-02',text:'Deleted',updated_at:'2026-12-04T10:00:00Z',deleted:true},
+    {id:'n4',date:'2026-12-02',text:'Middle',updated_at:'2026-12-02T09:00:00Z',deleted:false},
+  ];
+  assert.deepEqual(trainerHistoryNotes(notes).map(n=>n.id),['n2','n4','n1']);
+});
+
+test('renderTrainerNotesHistory renders empty state and marks the currently selected day',()=>{
+  const emptyHtml=renderTrainerNotesHistory({allNotes:[],selectedDate:'2026-12-05',data:{},esc,dateLabel});
+  assert.match(emptyHtml,/Lịch sử nhận xét/);
+  assert.match(emptyHtml,/Chưa có nhận xét nào\./);
+  assert.doesNotMatch(emptyHtml,/data-action="notes-fab-jump"/);
+
+  const notes=[
+    {id:'h1',date:'2026-12-01',text:'Giữ <b>nhịp</b> đều',target_kind:'',target_id:'',updated_at:'2026-12-01T08:00:00Z',deleted:false},
+    {id:'h2',date:'2026-12-05',text:'Tăng đạm bữa trưa',target_kind:'WebMeals',target_id:'m1',updated_at:'2026-12-05T10:00:00Z',deleted:false},
+    {id:'h3',date:'2026-12-05',text:'Đã xóa',target_kind:'',target_id:'',updated_at:'2026-12-05T11:00:00Z',deleted:true},
+  ];
+  const html=renderTrainerNotesHistory({
+    allNotes:notes,
+    selectedDate:'2026-12-05',
+    data:{WebMeals:[{id:'m1',meal:'lunch',food:'Cơm gà'}]},
+    esc,
+    dateLabel,
+  });
+  assert.match(html,/Lịch sử nhận xét/);
+  assert.match(html,/notes-history-item is-current" aria-current="true" data-action="notes-fab-jump" data-note-id="h2" data-date="2026-12-05" data-target-kind="WebMeals" data-target-id="m1"/);
+  assert.match(html,/notes-history-item" data-action="notes-fab-jump" data-note-id="h1" data-date="2026-12-01"/);
+  assert.match(html,/Đang chọn/);
+  assert.match(html,/Ăn uống: Cơm gà/);
+  assert.match(html,/Cả ngày/);
+  assert.match(html,/&lt;b&gt;nhịp&lt;\/b&gt;/);
+  assert.doesNotMatch(html,/Đã xóa/);
+  assert.ok(html.indexOf('data-note-id="h2"')<html.indexOf('data-note-id="h1"'));
+});
+
+test('canEnterToSend, trainerComposerHint, and shouldSubmitOnEnter handle desktop vs mobile and IME',()=>{
+  const desktopWin={matchMedia:q=>({matches:q==='(pointer: fine)'})};
+  const touchWin={matchMedia:q=>({matches:q==='(pointer: fine)'}),ontouchstart:null};
+  const coarseWin={matchMedia:()=>({matches:false})};
+  assert.equal(canEnterToSend(desktopWin),true);
+  assert.equal(canEnterToSend(touchWin),false);
+  assert.equal(canEnterToSend(coarseWin),false);
+  assert.equal(canEnterToSend(null),false);
+
+  assert.equal(trainerComposerHint(true),'Nhấn Enter để gửi, Shift+Enter để xuống dòng');
+  assert.equal(trainerComposerHint(false),'Nhấn nút Gửi để gửi');
+
+  assert.equal(shouldSubmitOnEnter({key:'Enter',shiftKey:false,isComposing:false,keyCode:13},{enterToSend:true}),true);
+  assert.equal(shouldSubmitOnEnter({key:'Enter',shiftKey:true,isComposing:false,keyCode:13},{enterToSend:true}),false);
+  assert.equal(shouldSubmitOnEnter({key:'Enter',shiftKey:false,isComposing:true,keyCode:13},{enterToSend:true}),false);
+  assert.equal(shouldSubmitOnEnter({key:'Enter',shiftKey:false,isComposing:false,keyCode:229},{enterToSend:true}),false);
+  assert.equal(shouldSubmitOnEnter({key:'Enter',shiftKey:false,isComposing:false,keyCode:13},{enterToSend:true,composing:true}),false);
+  assert.equal(shouldSubmitOnEnter({key:'Enter',shiftKey:false,isComposing:false,keyCode:13},{enterToSend:false}),false);
+
+  const desktopPanel=renderTrainerNotesPanel({date:'2026-12-05',notes:[],allNotes:[],canEditNote:()=>false,esc,dateLabel,icon,enterToSend:true});
+  assert.match(desktopPanel,/Nhấn Enter để gửi, Shift\+Enter để xuống dòng/);
+  assert.match(desktopPanel,/Lịch sử nhận xét/);
+  assert.match(desktopPanel,/Chưa có nhận xét nào\./);
+
+  const mobilePanel=renderTrainerNotesPanel({date:'2026-12-05',notes:[],allNotes:[],canEditNote:()=>false,esc,dateLabel,icon,enterToSend:false});
+  assert.match(mobilePanel,/Nhấn nút Gửi để gửi/);
 });
