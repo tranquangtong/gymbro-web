@@ -179,6 +179,22 @@ export class CloudflareRepository{
   }
   async deleteNote(note){return this.saveNote({...note,deleted:true});}
   async loadFoods(){return (await this.page('FoodLibrary')).rows;}
+  async estimateMealsWithGroq({prompt,images=[]}){
+    try{
+      const {text}=await this.api('/v1/ai/meal-estimate',{method:'POST',body:{prompt,images},timeoutMs:60000});
+      if(typeof text!=='string'||!text.trim())throw Error('Kết quả ước tính trống.');
+      return text;
+    }catch(e){
+      const messages={
+        400:'Kiểm tra nội dung ước tính và ảnh đính kèm rồi thử lại.',
+        403:'Chỉ tài khoản admin đã xác minh mới được ước tính qua Groq.',
+        429:'Groq đang giới hạn số lượt ước tính. Vui lòng thử lại sau.',
+        503:'Tính năng ước tính qua Groq chưa sẵn sàng. Vui lòng thử lại sau.'
+      };
+      if(e.code==='unavailable')throw e;
+      throw Object.assign(Error(messages[e.status]||'Không thể ước tính bữa ăn qua Groq. Vui lòng thử lại sau.'),{status:e.status,code:e.code});
+    }
+  }
   async seedFoods(){const now=new Date().toISOString();await this.write('FoodLibrary',DEFAULT_FOODS.map(f=>({record:cleanFood({...f,updated_at:now}),insertOnly:true})));return this.loadFoods();}
   async saveFood(food,{insertOnly=false}={}){const clean=cleanFood(food);await this.write('FoodLibrary',[{record:clean,expected:insertOnly?undefined:food._revision,insertOnly}]);}
   async savePhoto(photo){

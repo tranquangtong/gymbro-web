@@ -77,3 +77,13 @@ npx wrangler@4 dev --local
 ```
 
 Tests (`npm test`) run the Worker against an in-memory SQLite stand-in for D1 and sign real RS256 tokens.
+
+## Ước tính bữa ăn qua Groq
+
+`POST /v1/ai/meal-estimate` chỉ dành cho admin có email Firebase đã xác minh. Worker gửi nội dung ước tính và tối đa 3 ảnh JPEG, PNG hoặc WebP sang Groq. Tổng dung lượng các data URL đã mã hoá base64 tối đa 15 MiB. Mặc định Worker dùng `qwen/qwen3.8-27b`, cấu hình qua `GROQ_MODEL` trong `worker/wrangler.toml`.
+
+Khi chạy local, thêm `GROQ_API_KEY=...` vào `worker/.dev.vars`. Trên production, chạy lệnh sau và nhập khóa khi Wrangler nhắc.
+
+```bash
+cd worker && npx wrangler secret put GROQ_API_KEY
+```

@@ -9,6 +9,11 @@ import {
 } from './store.js';
 
 const MAX_BODY = 512 * 1024;
+const MAX_MEAL_PROMPT = 30_000;
+const MAX_MEAL_IMAGES = 15 * 1024 * 1024; // Combined data URL size, including base64 encoding.
+const MAX_MEAL_BODY = MAX_MEAL_IMAGES + 192 * 1024; // JSON overhead and up to six bytes per prompt character.
+const MEAL_IMAGE = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 
 function cors(request, env) {
   const origin = request.headers.get('origin') || '';
@@ -30,6 +35,69 @@ async function readJson(request) {
   const text = await request.text();
   if (text.length > MAX_BODY) throw new StoreError('Dữ liệu gửi lên quá lớn.', 413);
   try { return JSON.parse(text || '{}'); } catch { throw new StoreError('JSON không hợp lệ.'); }
+}
+
+async function readMealEstimate(request) {
+  const tooLarge = () => new StoreError('Dữ liệu ước tính bữa ăn quá lớn.');
+  if (Number(request.headers.get('content-length')) > MAX_MEAL_BODY) throw tooLarge();
+  const decoder = new TextDecoder();
+  const chunks = [];
+  let bytes = 0;
+  if (request.body) {
+    const reader = request.body.getReader();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > MAX_MEAL_BODY) {
+          await reader.cancel().catch(() => {});
+          throw tooLarge();
+        }
+        chunks.push(decoder.decode(value, { stream: true }));
+      }
+    } finally { reader.releaseLock(); }
+  }
+  chunks.push(decoder.decode());
+  let body;
+  try { body = JSON.parse(chunks.join('')); } catch { throw new StoreError('JSON không hợp lệ.'); }
+  const { prompt, images } = body ?? {};
+  if (typeof prompt !== 'string' || prompt.length > MAX_MEAL_PROMPT || !prompt.trim()) {
+    throw new StoreError('Nội dung ước tính phải có từ 1 đến 30.000 ký tự.');
+  }
+  if (!Array.isArray(images) || images.length > 3) throw new StoreError('Hãy gửi danh sách tối đa 3 ảnh.');
+  let size = 0;
+  for (const image of images) {
+    if (typeof image !== 'string') throw new StoreError('Ảnh phải có dạng data URL base64 (JPEG, PNG hoặc WebP).');
+    size += image.length;
+    if (size > MAX_MEAL_IMAGES) throw tooLarge();
+    if (!MEAL_IMAGE.test(image) || (image.length - image.indexOf(',') - 1) % 4 !== 0) {
+      throw new StoreError('Ảnh phải có dạng data URL base64 (JPEG, PNG hoặc WebP).');
+    }
+  }
+  return { prompt, images };
+}
+
+async function estimateMeals(request, env, fetchImpl) {
+  const { prompt, images } = await readMealEstimate(request);
+  if (!env.GROQ_API_KEY) throw new StoreError('Máy chủ chưa cấu hình khóa API Groq.', 503);
+  const model = env.GROQ_MODEL || 'qwen/qwen3.8-27b';
+  const content = [{ type: 'text', text: prompt }, ...images.map(url => ({ type: 'image_url', image_url: { url } }))];
+  const upstreamError = () => new StoreError('Groq chưa trả được kết quả ước tính. Vui lòng thử lại sau.', 502);
+  let response;
+  try {
+    response = await fetchImpl(GROQ_URL, {
+      method: 'POST', redirect: 'error',
+      headers: { authorization: `Bearer ${env.GROQ_API_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ model, messages: [{ role: 'user', content }], temperature: 0.2 })
+    });
+  } catch { throw upstreamError(); }
+  if (response.status === 429) throw new StoreError('Groq đang giới hạn số lượt ước tính. Vui lòng thử lại sau.', 429);
+  if (!response.ok) throw upstreamError();
+  const data = await response.json().catch(() => null);
+  const text = data?.choices?.[0]?.message?.content;
+  if (typeof text !== 'string' || !text.trim()) throw upstreamError();
+  return { text, model };
 }
 
 const validUid = uid => typeof uid === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(uid);
@@ -58,10 +126,16 @@ export async function handle(request, env, { fetchImpl = fetch, now = Date.now()
   const headers = cors(request, env);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   const url = new URL(request.url), path = url.pathname, q = url.searchParams;
+  const mealEstimate = path === '/v1/ai/meal-estimate' && request.method === 'POST';
+  const adminEstimateError = 'Chỉ admin đã xác minh mới được dùng ước tính qua Groq.';
   try {
     if (path === '/v1/health' && request.method === 'GET') return json({ ok: true }, 200, headers);
     const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
     const user = await verifyIdToken(token, { projectId: env.FIREBASE_PROJECT_ID, adminEmail: env.ADMIN_EMAIL, fetchImpl, now });
+    if (mealEstimate) {
+      if (user.admin !== true) throw forbidden(adminEstimateError);
+      return json(await estimateMeals(request, env, fetchImpl), 200, headers);
+    }
     const db = env.DB;
 
     if (path === '/v1/me/role' && request.method === 'POST') {
@@ -145,6 +219,7 @@ export async function handle(request, env, { fetchImpl = fetch, now = Date.now()
     }
     return json({ error: 'Không có endpoint này.' }, 404, headers);
   } catch (e) {
+    if (mealEstimate && e instanceof AuthError && e.status === 401) return json({ error: adminEstimateError, code: 'forbidden' }, 403, headers);
     if (e instanceof AuthError || e instanceof StoreError) return json({ error: e.message, code: e.code || '' }, e.status, headers);
     console.error(e);
     return json({ error: 'Máy chủ GymBro gặp lỗi. Thử lại sau.' }, 500, headers);
