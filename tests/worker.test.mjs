@@ -510,3 +510,66 @@ test('soft-deleted records are removed 60 days after deletion; live and restored
   assert.equal((await scheduled(e, NOW + 60 * DAY)).records, 1);
   assert.deepEqual(e.DB.db.prepare('SELECT id FROM records ORDER BY id').all().map(r => r.id), ['back', 'keep']);
 });
+
+test('exercise estimates require verified admin and validate the short request fields', async () => {
+  const e = { ...env(), GROQ_API_KEY: 'test-key' }, path = '/v1/ai/exercise-estimate';
+  const admin = await token({ email: ADMIN });
+  for (const tok of [undefined, await token(), await token({ email: ADMIN, email_verified: false })]) {
+    assertForbidden(await call(e, 'POST', path, { tok, body: { name: 'Mini stepper' } }));
+  }
+  for (const body of [{}, { name: ' ' }, { name: 'a'.repeat(121) }, { name: 'Stepper', kind: 'rest' },
+    { name: 'Stepper', notes: 12 }, { name: 'Stepper', notes: 'a'.repeat(501) }]) {
+    assert.equal((await call(e, 'POST', path, { tok: admin, body })).status, 400);
+  }
+  assert.equal((await call(e, 'POST', path, { tok: admin, body: { name: 'a'.repeat(4096) } })).status, 413);
+  assert.equal((await call(env(), 'POST', path, { tok: admin, body: { name: 'Mini stepper' } })).status, 503);
+});
+
+test('exercise estimates request JSON text and return validated fields or the mapped upstream status', async t => {
+  t.mock.method(console, 'log', () => {});
+  const upstream = async groqFetch => {
+    const tok = await token({ email: ADMIN });
+    const request = new Request('https://api.test/v1/ai/exercise-estimate', {
+      method: 'POST', headers: { authorization: 'Bearer ' + tok },
+      body: JSON.stringify({ name: ' Mini stepper ', kind: 'cardio', notes: ' Mức vừa ' })
+    });
+    return handle(request, { ...env(), GROQ_API_KEY: 'test-key', GROQ_MAX_TOKENS: '700' }, {
+      now: NOW, fetchImpl: (url, init) => url === JWKS_URL ? fetchImpl(url) : groqFetch(url, init)
+    });
+  };
+  const raw = { kind: 'cardio', group: 'cardio', met: 21, minutes_per_set: null, note: ' Mức vừa ', extra: true };
+  const completion = content => Response.json({ choices: [{ message: { content } }] });
+  const result = await upstream((url, init) => {
+    assert.equal(url, 'https://api.groq.com/openai/v1/chat/completions');
+    assert.equal(init.redirect, 'manual');
+    const body = JSON.parse(init.body);
+    assert.equal(body.reasoning_effort, 'none');
+    assert.equal(body.max_tokens, 700);
+    assert.deepEqual(body.response_format, { type: 'json_object' });
+    assert.match(body.messages[0].content, /Adult Compendium of Physical Activities/);
+    assert.deepEqual(JSON.parse(body.messages[1].content), { name: 'Mini stepper', kind: 'cardio', notes: 'Mức vừa' });
+    return completion(JSON.stringify(raw));
+  });
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), { kind: 'cardio', group: 'cardio', met: 20, minutes_per_set: '', note: 'Mức vừa' });
+  for (const [groqFetch, status] of [
+    [() => completion('not JSON'), 502], [() => completion(JSON.stringify({ ...raw, met: null })), 502],
+    [() => new Response(null, { status: 302 }), 502], [() => new Response(null, { status: 413 }), 413],
+    [() => new Response(null, { status: 429 }), 429]
+  ]) assert.equal((await upstream(groqFetch)).status, status);
+});
+
+test('exercise library rows are undated and validate insert-only imports', async () => {
+  const e = env(), tok = await token();
+  const record = { id: 'pogo', name: 'Pogo hops', aliases: [], kind: 'bodyweight', group: 'calisthenics',
+    met: 5, minutes_per_set: 2, source: 'groq', source_note: 'Mức vừa', updated_at: '2026-11-01T00:00:00Z' };
+  const save = (row, insertOnly = false) => call(e, 'POST', '/v1/records', {
+    tok, body: { kind: 'ExerciseLibrary', items: [{ record: row, insertOnly }] }
+  });
+  assert.equal((await save({ ...record, met: 0 }, true)).status, 400);
+  assert.equal((await save({ ...record, date: '2026-11-01', private_field: true })).status, 200);
+  const result = await call(e, 'GET', '/v1/records?kind=ExerciseLibrary', { tok });
+  assert.deepEqual(result.body.rows, [{ ...record, _revision: record.updated_at }]);
+  const dated = await call(e, 'GET', '/v1/records?kind=ExerciseLibrary&from=2000-01-01', { tok });
+  assert.deepEqual(dated.body.rows, []);
+});

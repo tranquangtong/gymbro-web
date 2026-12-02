@@ -1,4 +1,4 @@
-import {SCHEMAS,emptyData,num,norm,validateRecord} from './core.js';
+import {SCHEMAS,emptyData,num,norm,validateRecord,cleanExerciseRecord} from './core.js';
 
 export const EXTRAS={
   WebMeals:['photo_ids','food_id','fiber','kcal_known','kcal_estimated','kcal_buffer','confidence','nutrition_notes'],
@@ -14,6 +14,7 @@ const ARCHIVE_FIELDS={
 const pick=(o,keys)=>Object.fromEntries(keys.filter(k=>o[k]!==undefined&&o[k]!==null).map(k=>[k,o[k]]));
 export function cleanRecord(table,r){
   if(table==='Archive')return {...pick(r,['id','date','type','title','created_at','updated_at','deleted']),payload:pick(r.payload||{},ARCHIVE_FIELDS[r.type]||[])};
+  if(table==='ExerciseLibrary')return cleanExerciseRecord(r);
   if(!SCHEMAS[table])throw Error('Loại bản ghi không hỗ trợ.');
   const clean=pick(r,[...SCHEMAS[table],...(EXTRAS[table]||[])]);
   if(table==='CoachNotes'){

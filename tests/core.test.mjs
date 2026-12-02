@@ -57,5 +57,26 @@ test('coach notes use the allowlist and legacy local data loads with an empty no
   assert.deepEqual(validateBundle({app:'GymBro Web',version:2,data:{CoachNotes:[note]}}).data.CoachNotes,[clean]);
   assert.throws(()=>validateRecord('CoachNotes',{...clean,target_kind:'WebMeals'}),/không hợp lệ/);
   const storage={getItem:()=>JSON.stringify({WebMeals:[meal],WebWorkouts:[],WebProfile:[]})};
-  assert.deepEqual(await new LocalRepository(storage).load(),{WebMeals:[meal],WebWorkouts:[],WebProfile:[],CoachNotes:[]});
+  assert.deepEqual(await new LocalRepository(storage).load(),{WebMeals:[meal],WebWorkouts:[],WebProfile:[],CoachNotes:[],ExerciseLibrary:[]});
+});
+
+test('exercise library uses an undated allowlist in backups and local storage',async()=>{
+  const exercise={id:'stepper',name:'  Mini stepper ',aliases:[' Step máy '],kind:'cardio',group:'cardio',
+    met:4.5,minutes_per_set:null,source:'groq',source_note:'  Mức vừa ',updated_at:base.updated_at,date:base.date,private_field:'drop'};
+  const clean=cleanRecord('ExerciseLibrary',exercise);
+  assert.deepEqual(Object.keys(clean).sort(),[...SCHEMAS.ExerciseLibrary].sort());
+  assert.deepEqual([clean.name,clean.aliases,clean.minutes_per_set,clean.source_note],['Mini stepper',['Step máy'],'','Mức vừa']);
+  assert.deepEqual(validateBundle({app:'GymBro Web',version:2,data:{ExerciseLibrary:[exercise]}}).data.ExerciseLibrary,[clean]);
+  assert.throws(()=>validateRecord('ExerciseLibrary',{...clean,met:0}),/MET/);
+  assert.throws(()=>validateRecord('ExerciseLibrary',{...clean,kind:'strength',group:'strength_general'}),/mỗi set/);
+  const map=new Map(),storage={getItem:k=>map.get(k)||null,setItem:(k,v)=>map.set(k,v)};
+  const repo=new LocalRepository(storage);
+  await repo.saveExercise(exercise);
+  const [saved]=await repo.loadExercises();
+  assert.deepEqual(saved,{...clean,updated_at:saved.updated_at,_revision:saved.updated_at});
+  const [first,second]=await Promise.allSettled([repo.saveExercise({...saved,met:5}),repo.saveExercise({...saved,met:6})]);
+  assert.equal(first.status,'fulfilled');
+  assert.equal(second.status,'rejected');
+  assert.match(second.reason.message,/đã thay đổi/);
+  assert.equal((await repo.load()).ExerciseLibrary[0].met,5);
 });

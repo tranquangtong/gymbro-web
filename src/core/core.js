@@ -3,7 +3,8 @@ export const SCHEMAS = {
   WebMeals: ['id','date','meal','food','portion','kcal','protein','carbs','fat','nutrition_source','skipped','notes','created_at','updated_at','deleted'],
   WebWorkouts: ['id','date','exercise','kind','sets_json','duration_min','notes','created_at','updated_at','deleted'],
   WebProfile: ['id','date','weight_kg','kcal_target','protein_target','notes','created_at','updated_at','deleted'],
-  CoachNotes: ['id','date','text','target_kind','target_id','author_uid','author_name','created_at','updated_at','deleted']
+  CoachNotes: ['id','date','text','target_kind','target_id','author_uid','author_name','created_at','updated_at','deleted'],
+  ExerciseLibrary: ['id','name','aliases','kind','group','met','minutes_per_set','source','source_note','updated_at']
 };
 export const MEALS = { breakfast:'Bữa sáng', lunch:'Bữa trưa', dinner:'Bữa tối', snack:'Bữa phụ' };
 export const KINDS = { strength:'Tạ ngoài', assisted:'Có trợ lực', bodyweight:'Trọng lượng cơ thể', cardio:'Cardio', rest:'Ngày nghỉ' };
@@ -37,6 +38,22 @@ export function exerciseKey(name){
   return EXERCISE_KEY_ALIASES.get(key)??key;
 }
 export const sameExercise = (a,b) => exerciseKey(a)===exerciseKey(b);
+export const EXERCISE_KINDS = Object.keys(KINDS).filter(kind=>kind!=='rest');
+export const EXERCISE_GROUPS = ['lower_compound_heavy','lower_compound','upper_compound','upper_press','upper_pull','lower_isolation','upper_isolation','calisthenics','machine_general','strength_general','cardio'];
+export const validExerciseGroup = (kind,group) => EXERCISE_KINDS.includes(kind)&&EXERCISE_GROUPS.includes(group)&&(kind==='cardio')===(group==='cardio');
+
+function validateExerciseRecord(r){
+  const validName=value=>typeof value==='string'&&value.length<=120&&Boolean(exerciseKey(value));
+  if(typeof r.id!=='string'||!/^[-a-zA-Z0-9_]{1,128}$/.test(r.id))throw Error('ID bài tập không hợp lệ.');
+  if(!validName(r.name)||!Array.isArray(r.aliases)||r.aliases.length>20||!r.aliases.every(validName))throw Error('Tên bài tập hoặc tên khác không hợp lệ.');
+  if(!validExerciseGroup(r.kind,r.group))throw Error('Loại hoặc nhóm bài tập không hợp lệ.');
+  if(typeof r.met!=='number'||!Number.isFinite(r.met)||r.met<1||r.met>20)throw Error('MET phải từ 1 đến 20.');
+  const minutes=r.minutes_per_set;
+  if(r.kind==='cardio'?minutes!=='':typeof minutes!=='number'||!Number.isFinite(minutes)||minutes<0.5||minutes>6)throw Error('Số phút mỗi set không hợp lệ.');
+  if(!['groq','manual'].includes(r.source)||typeof r.source_note!=='string'||r.source_note.length>500)throw Error('Nguồn ước tính bài tập không hợp lệ.');
+  if(typeof r.updated_at!=='string'||!Number.isFinite(Date.parse(r.updated_at)))throw Error('Thời gian cập nhật bài tập không hợp lệ.');
+  return r;
+}
 export function nutrition(rows) {
   const entries=active(rows).filter(r=>String(r.skipped).toLowerCase()!=='true');
   const sum = field => entries.reduce((s,r)=>s+(num(r[field])??0),0);
@@ -49,6 +66,7 @@ export function workoutSummary(rows) {
 export function latestProfile(rows,date=today()) { return active(rows).filter(r=>r.date<=date).sort((a,b)=>b.date.localeCompare(a.date)||String(b.updated_at).localeCompare(String(a.updated_at)))[0]||{}; }
 export function validateRecord(table,r) {
   if(!SCHEMAS[table]) throw Error('Loại dữ liệu không hợp lệ.');
+  if(table==='ExerciseLibrary')return validateExerciseRecord(r);
   if(!r.id || !/^\d{4}-\d{2}-\d{2}$/.test(r.date)|| !Number.isFinite(Date.parse(r.date+'T12:00:00Z'))||new Date(r.date+'T12:00:00Z').toISOString().slice(0,10)!==r.date) throw Error('Ngày ghi nhận không hợp lệ.');
   const nonneg = (v,label,max=100000) => { if(v!==''&&v!=null&&(num(v)===null||num(v)<0||num(v)>max)) throw Error(label+' không hợp lệ.'); };
   if(table==='WebMeals') {
@@ -95,8 +113,40 @@ export function demoData() {
 
 export class LocalRepository {
   constructor(storage,key='gymbro.v1.local') { this.storage=storage; this.key=key; }
-  read() { const raw=this.storage.getItem(this.key); if(!raw)return null; let d; try{ d=JSON.parse(raw); }catch{throw Error('Dữ liệu trên thiết bị bị lỗi. Hãy xuất bản sao trước khi xử lý.');} if(!d||Object.keys(SCHEMAS).some(t=>!Array.isArray(d[t])&&(t!=='CoachNotes'||d[t]!==undefined)))throw Error('Cấu trúc dữ liệu lưu trên thiết bị không hợp lệ.'); d.CoachNotes??=[];return d; }
+  read() { const raw=this.storage.getItem(this.key); if(!raw)return null; let d; try{ d=JSON.parse(raw); }catch{throw Error('Dữ liệu trên thiết bị bị lỗi. Hãy xuất bản sao trước khi xử lý.');} if(!d||Object.keys(SCHEMAS).some(t=>!Array.isArray(d[t])&&!(d[t]===undefined&&['CoachNotes','ExerciseLibrary'].includes(t))))throw Error('Cấu trúc dữ liệu lưu trên thiết bị không hợp lệ.'); d.CoachNotes??=[];d.ExerciseLibrary??=[];return d; }
   async load() { return this.read()??emptyData(); }
+  async loadExercises(){return (await this.load()).ExerciseLibrary.map(r=>({...r,_revision:r.updated_at}));}
+  async saveExercise(exercise){
+    return this.save('ExerciseLibrary',prepareExerciseSave(exercise));
+  }
   async save(table,record){return this.saveMany(table,[record]);}
-  async saveMany(table,records){const d=await this.load();for(const r of records){validateRecord(table,r);const i=d[table].findIndex(x=>x.id===r.id),expected=r._originalUpdatedAt??r._revision;if(i>=0&&expected&&d[table][i].updated_at!==expected)throw Error('Mục này đã thay đổi. Làm mới trước khi sửa.');const clean={...r};delete clean._revision;delete clean._originalUpdatedAt;if(i<0)d[table].push(clean);else d[table][i]=clean;}try{this.storage.setItem(this.key,JSON.stringify(d));}catch{throw Error('Không lưu được trên thiết bị. Có thể bộ nhớ đã đầy hoặc bị chặn.');}}
+  async saveMany(table,records){
+    const d=this.read()??emptyData();
+    for(const r of records){
+      const clean=table==='ExerciseLibrary'?cleanExerciseRecord(r):{...r};
+      validateRecord(table,clean);
+      const i=d[table].findIndex(x=>x.id===clean.id),expected=r._originalUpdatedAt??r._revision;
+      if(expected&&(i>=0?d[table][i].updated_at!==expected:table==='ExerciseLibrary'))throw Error('Mục này đã thay đổi. Làm mới trước khi sửa.');
+      delete clean._revision;delete clean._originalUpdatedAt;
+      if(i<0)d[table].push(clean);else d[table][i]=clean;
+    }
+    try{this.storage.setItem(this.key,JSON.stringify(d));}catch{throw Error('Không lưu được trên thiết bị. Có thể bộ nhớ đã đầy hoặc bị chặn.');}
+  }
+}
+
+export function cleanExerciseRecord(r){
+  const clean=Object.fromEntries(SCHEMAS.ExerciseLibrary.filter(key=>r[key]!=null).map(key=>[key,r[key]]));
+  if(typeof clean.name==='string')clean.name=clean.name.trim();
+  if(typeof clean.source_note==='string')clean.source_note=clean.source_note.trim();
+  clean.aliases??=[];
+  if(Array.isArray(clean.aliases))clean.aliases=clean.aliases.map(alias=>typeof alias==='string'?alias.trim():alias);
+  clean.source_note??='';
+  if(clean.kind==='cardio')clean.minutes_per_set='';
+  return clean;
+}
+
+export function prepareExerciseSave(exercise){
+  const now=Date.now(),previous=Date.parse(exercise._originalUpdatedAt??exercise._revision??exercise.updated_at);
+  const updated_at=new Date(Number.isFinite(previous)?Math.max(now,previous+1):now).toISOString();
+  return {...exercise,id:exercise.id||uid(),updated_at};
 }
