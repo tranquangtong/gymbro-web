@@ -1650,8 +1650,21 @@ body:has(dialog[open]) .notes-fab-btn{opacity:0;visibility:hidden;pointer-events
 .notes-fab-form{display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--line)}
 .notes-fab-field{margin:0}
 .notes-fab-field textarea{width:100%;min-height:84px;resize:vertical}
+.notes-fab-hint{margin:0;font-size:12px;line-height:1.4;color:var(--muted)}
 .notes-fab-actions{display:flex;justify-content:flex-end;gap:8px}
 .notes-fab-submit{min-width:96px}
+.notes-fab-history{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
+.notes-fab-history-title{margin:0;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.notes-history-list{display:flex;flex-direction:column;gap:8px;max-height:220px;overflow-y:auto;overscroll-behavior:contain;padding-right:2px}
+.notes-history-item{display:flex;flex-direction:column;align-items:stretch;gap:3px;width:100%;padding:10px 12px;border:1px solid var(--line);border-left:3px solid var(--note-fab-border);border-radius:12px;background:var(--bg);color:var(--ink);text-align:left;cursor:pointer;min-width:0}
+.notes-history-item:hover{border-color:var(--line-strong);background:var(--surface-2)}
+.notes-history-item:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.notes-history-item.is-current{background:var(--note-fab-tint);border-color:var(--note-fab-border);border-left-color:var(--accent)}
+.notes-history-meta{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px}
+.notes-history-date{font-weight:600;color:var(--ink)}
+.notes-history-current{padding:1px 7px;border-radius:999px;background:var(--accent);color:#ffffff;font-size:11px;font-weight:600;line-height:1.5}
+.notes-history-target{font-size:12px;font-weight:600;color:var(--accent);overflow-wrap:anywhere}
+.notes-history-text{font-size:13.5px;line-height:1.45;color:var(--ink);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
 .notes-inbox-group{display:flex;flex-direction:column;gap:8px}
 .notes-inbox-group-title{margin:0;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .notes-inbox-list{display:flex;flex-direction:column;gap:8px}
@@ -1677,7 +1690,7 @@ body:has(dialog[open]) .notes-fab-btn{opacity:0;visibility:hidden;pointer-events
   .notes-fab-panel{transition:transform .26s cubic-bezier(.22,1,.36,1),border-radius .26s cubic-bezier(.22,1,.36,1),background-color .26s ease,opacity .2s ease,visibility .26s ease}
   .notes-fab-panel-inner{transition:opacity .1s ease 0s}
   .notes-fab-root.is-open .notes-fab-panel-inner{transition:opacity .16s ease .1s}
-  .notes-inbox-item{transition:background-color .15s ease,border-color .15s ease}
+  .notes-inbox-item,.notes-history-item{transition:background-color .15s ease,border-color .15s ease}
   .note-jump-highlight{transition:box-shadow .3s ease,background-color .3s ease}
 }
 @media (prefers-reduced-motion:reduce){

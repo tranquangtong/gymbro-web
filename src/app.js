@@ -5,7 +5,7 @@ import {walkingSettings,applyWalkingSettings,isWalking} from './core/walking.js'
 import {estimateWorkoutBatch,workoutWeight} from './core/workout-kcal.js';
 import {DASHBOARD_DAYS,macroProgress,energyDays,dashboardDay,chooseDashboardDate,renderMacroDials,renderEnergyChart,renderEnergyChartCompact,updateCompactChartSelection,renderWorkoutInsight,previousSessionIndex,focusEnergyChart,energyHero,renderEnergyHero} from './ui/dashboard.js';
 import {notesForDate,notesForTarget,upcomingNotes,renderDayNotesCard,renderUpcomingNotesCard,renderLogNotes,renderTrainerClientsCard,renderAdminUsersList,formatClientLoadProgress,renderClientLoadOverlay} from './ui/roles-ui.js';
-import {notesSeenKey,readNotesSeen,writeNotesSeen,isNoteUnread,countUnreadNotes,unreadNoteIds,latestNoteTimestamp,groupClientNotes,formatBadgeCount,renderNotesFabButton,renderTrainerNotesList,renderTrainerNotesPanel,renderClientNotesPanel} from './ui/notes-fab.js';
+import {notesSeenKey,readNotesSeen,writeNotesSeen,isNoteUnread,countUnreadNotes,unreadNoteIds,latestNoteTimestamp,groupClientNotes,formatBadgeCount,canEnterToSend,trainerComposerHint,shouldSubmitOnEnter,renderNotesFabButton,renderTrainerNotesList,renderTrainerNotesHistory,renderTrainerNotesPanel,renderClientNotesPanel} from './ui/notes-fab.js';
 import {isProfileSkipped,markProfileSkipped,clearProfileSkip,canChooseOwnRole,canSwitchOwnRoleInSettings,resolveOnboardingStep,defaultOnboardingRole,roleSwitchConfirmCopy,PROFILE_DEMO_STEPS,PAUSE_SVG,PLAY_SVG,createOnboardingDemoPlayer,renderRoleStep,renderProfileStep,renderProfileReminder,renderSettingsRoleCard} from './ui/onboarding.js';
 import {accessStage,SESSION_MS,sessionValid,verifySession,profileDetails,profileComplete,validatePersonalProfile,estimateEnergy,estimateMacroTargets,suggestMacroGoal,currentNutritionTargets} from './data/access.js';
 import {startupMode,saveMessage,rememberRepoMode,updateLocalPending,loadCurrentData,createLiveSync,transferLocalData} from './data/sync.js';
@@ -60,7 +60,7 @@ function schedulePersist(){
   persistTimer=setTimeout(()=>{if(state.connected&&state.initialized&&state.repo===repo&&repo.s.auth.currentUser?.uid===repo.uid)writeSnapshot(localStorage,{uid:repo.uid,sessionExpiresAt:repo.s.sessionExpiresAt,data:state.data,user:accountUser()});},1500);
 }
 let expiryTimer=null;let toastTimer,editorContext=null,noteContext=null,localError='',authVersion=0,authWatch=null,accountFlow=false,switchingFrom=null;let pendingImport=null;let adminUsers=[];let bannerHtml='';let onboardingDemoPlayer=null,onboardingRoleError='',skippedProfileUid=null;
-let notesFabOpen=false,notesFabDraft='',notesFabUnreadIds=new Set(),notesFabSeenMemory=new Map();
+let notesFabOpen=false,notesFabDraft='',notesFabComposing=false,notesFabUnreadIds=new Set(),notesFabSeenMemory=new Map();
 let notesFabFocusFrame=0,noteJump=null,highlightTimer=0,highlightFrame=0;
 function toast(message,error=false){clearTimeout(toastTimer);$('#toast').className='toast'+(error?' error':'');$('#toast').textContent=message;toastTimer=setTimeout(()=>{$('#toast').textContent='';$('#toast').className='';},6500);}
 function clientLoadHost(){
@@ -749,15 +749,20 @@ function syncNotesFab(){
   if(mode==='trainer'){
     const date=selectedPageDate();
     const dayNotes=notesForDate(state.data.CoachNotes,date);
+    const enterToSend=canEnterToSend(window);
     const form=panel.querySelector('#notes-fab-form');
     if(form){
       const titleEl=panel.querySelector('#notes-fab-title');
       if(titleEl)titleEl.textContent=`Nhận xét cho ${dateLabel(date)}`;
       form.dataset.date=date;
+      const hintEl=form.querySelector('.notes-fab-hint');
+      if(hintEl)hintEl.textContent=trainerComposerHint(enterToSend);
       const listWrap=panel.querySelector('.notes-fab-trainer-list');
       if(listWrap)updateNotesFabContent(listWrap,renderTrainerNotesList({notes:dayNotes,canEditNote,esc,dateLabel}));
+      const historyWrap=panel.querySelector('.notes-fab-trainer-history');
+      if(historyWrap)updateNotesFabContent(historyWrap,renderTrainerNotesHistory({allNotes:state.data.CoachNotes,selectedDate:date,data:state.data,esc,dateLabel}));
     }else{
-      panel.innerHTML=renderTrainerNotesPanel({date,notes:dayNotes,canEditNote,esc,dateLabel,icon,draft:notesFabDraft});
+      panel.innerHTML=renderTrainerNotesPanel({date,notes:dayNotes,allNotes:state.data.CoachNotes,data:state.data,canEditNote,esc,dateLabel,icon,draft:notesFabDraft,enterToSend});
     }
   }else{
     const groups=groupClientNotes(state.data.CoachNotes,today());
@@ -771,9 +776,11 @@ function updateNotesFabContent(container,html){
   if(container.dataset.rendered===html)return;
   const focused=container.contains(document.activeElement)?document.activeElement:null;
   const scroll=container.querySelector('.notes-fab-body')?.scrollTop;
+  const historyScroll=container.querySelector('.notes-history-list')?.scrollTop;
   container.innerHTML=html;
   container.dataset.rendered=html;
-  if(scroll)container.querySelector('.notes-fab-body').scrollTop=scroll;
+  if(scroll){const body=container.querySelector('.notes-fab-body');if(body)body.scrollTop=scroll;}
+  if(historyScroll){const list=container.querySelector('.notes-history-list');if(list)list.scrollTop=historyScroll;}
   if(focused){
     const match=[...container.querySelectorAll('button')].find(el=>el.dataset.action===focused.dataset.action&&el.dataset.id===focused.dataset.id&&el.dataset.noteId===focused.dataset.noteId);
     (match||$('#notes-fab-panel .notes-fab-close'))?.focus({preventScroll:true});
@@ -794,7 +801,7 @@ function openNotesFab(){
 function closeNotesFab({restoreFocus=true,update=true}={}){
   if(!notesFabOpen)return;
   cancelAnimationFrame(notesFabFocusFrame);notesFabFocusFrame=0;
-  notesFabOpen=false;
+  notesFabOpen=false;notesFabComposing=false;
   if(update)syncNotesFab();
   resumeRetry.closed();
   if(restoreFocus)$('#notes-fab-btn')?.focus({preventScroll:true});
@@ -865,16 +872,18 @@ function applyPendingNoteHighlight(){
   });
 }
 async function jumpToClientNote({noteId='',date='',targetKind='',targetId=''}={}){
-  if(!notesFabOpen||notesFabMode()!=='client'||!/^\d{4}-\d{2}-\d{2}$/.test(date))return;
+  const mode=notesFabMode();
+  if(!notesFabOpen||!mode||!/^\d{4}-\d{2}-\d{2}$/.test(date))return;
   const repo=state.repo,cached=state.cached;
   const cal=await calendarLoader.load();
-  if(state.repo!==repo||state.cached!==cached||!notesFabOpen||notesFabMode()!=='client'||!active(state.data.CoachNotes).some(n=>n.id===noteId))return;
+  if(state.repo!==repo||state.cached!==cached||!notesFabOpen||notesFabMode()!==mode||!active(state.data.CoachNotes).some(n=>n.id===noteId))return;
   closeNotesFab({restoreFocus:false});
   clearNoteHighlight();
   const jump=noteJump={noteId,date,targetKind,targetId,fetched:false};
   state.search='';
   const month=date.slice(0,7),week=cal.weekKey(date);
   state.calDay=date;
+  state.historySelectedDate=date;
   state.calMonth=month;
   if(week)state.calWeek=week;
   if(!state.historyFrom||date<state.historyFrom)state.historyFrom=date;
@@ -1274,8 +1283,15 @@ async function handleAdminChange(t){
   finally{state.busy=false;if(state.repo===repo)render();}
 }
 document.addEventListener('change',e=>{const t=e.target;if(t.classList?.contains('admin-role-select')||t.classList?.contains('admin-trainer-select')){void handleAdminChange(t);return;}if(t.id==='dashboard-date'){try{state.dashboardDate=chooseDashboardDate(t.value,today(),{allowFuture:canWriteNotes()});render();ensureDashboardRange();}catch(e){toast(e.message,true);}return;}if(t.id==='migration-file'){selectImport(t.files[0]);return;}if(t.closest('#entry-form')){updateForm();saveDraft();return;}if(t.id==='log-date'){if(!t.value)return;state.date=t.value;render();return ensureRange(state.date);}if(t.id==='progress-exercise'){state.exercise=t.value;return render();}if(t.id==='cal-month'){calendarLoader.load().then(cal=>{if(cal.validMonth(t.value)&&(canWriteNotes()||t.value<=cal.monthOf(today()))){clearNoteHighlight();state.calMonth=t.value;state.calDay=null;render();ensureRange(cal.shiftMonth(t.value,-1)+'-01');}}).catch(err=>toast(err.message,true));return;}});
-document.addEventListener('compositionstart',e=>{if(e.target.id==='history-search')searchComposing=true;});
-document.addEventListener('compositionend',e=>{if(e.target.id==='history-search'){searchComposing=false;setHistorySearch(e.target.value);}});
+document.addEventListener('compositionstart',e=>{if(e.target.id==='history-search')searchComposing=true;if(e.target.id==='notes-fab-text')notesFabComposing=true;});
+document.addEventListener('compositionend',e=>{if(e.target.id==='history-search'){searchComposing=false;setHistorySearch(e.target.value);}if(e.target.id==='notes-fab-text')notesFabComposing=false;});
+document.addEventListener('keydown',e=>{
+  if(e.target.id!=='notes-fab-text')return;
+  if(!shouldSubmitOnEnter(e,{enterToSend:canEnterToSend(window),composing:notesFabComposing}))return;
+  e.preventDefault();
+  const form=e.target.closest('#notes-fab-form');
+  if(form&&!state.busy)form.requestSubmit();
+});
 document.addEventListener('input',e=>{if(e.target.closest('#entry-form')){if(e.target.name==='exercise')updateForm();scheduleSaveDraft();}if(e.target.id==='history-search'&&!searchComposing&&!e.isComposing)setHistorySearch(e.target.value);if(e.target.id==='notes-fab-text')notesFabDraft=e.target.value;});
 $('#editor').addEventListener('cancel',e=>{e.preventDefault();closeEditor();});$('#note-dialog')?.addEventListener('cancel',e=>{e.preventDefault();closeNoteDialog();});$('#confirm-dialog').addEventListener('cancel',e=>{if(state.busy)e.preventDefault();});
 async function refreshData(){if(state.busy)return;if(['cached','error'].includes(accessStage(state))){resumeFirebase();return;}if(!writable({profile:true,allowReadOnly:true}))return;if(state.mode==='firebase'&&!state.connected){location.hash='settings';return toast('Đăng nhập Google để làm mới dữ liệu.',true);}state.busy=true;try{await load({force:true});state.connectionError='';if(state.mode==='firebase'){state.initialized=true;liveSync.start(state.repo);await refreshLocalPending();}render();toast('Đã làm mới dữ liệu.');}catch(e){state.connectionError=e.message;render();toast(e.message,true);}finally{state.busy=false;}}
