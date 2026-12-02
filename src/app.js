@@ -320,8 +320,7 @@ function renderCalDayPanel(cal,day,selected,targets){
   if(!day||!selected)return '';
   const ro=isReadOnly(),order=Object.keys(SCHEMAS).filter(t=>t!=='CoachNotes');
   const items=order.flatMap(table=>active(state.data[table]).filter(r=>r.date===selected).map(r=>({table,r}))).sort((a,b)=>order.indexOf(a.table)-order.indexOf(b.table)||String(a.r.created_at).localeCompare(String(b.r.created_at)));
-  const dayNotes=canWriteNotes()?'':renderDayNotesCard({date:selected,notes:notesForDate(state.data.CoachNotes,selected),canEditNote,esc,dateLabel,card});
-  return `<section class="card cal-day-panel" id="cal-day-panel"><div class="card-head"><div><h2>${dateLabel(selected,true)}</h2><p class="card-sub">${items.length} mục đã ghi</p></div>${ro?'':`<div class="page-tools compact-tools">${button('Ghi ăn uống','cal-log','','plus',`data-date="${selected}" data-target="eat"`)}${button('Ghi tập luyện','cal-log','','plus',`data-date="${selected}" data-target="gym"`)}</div>`}</div>${cal.renderDayHeadline(day,targets)}${items.length?dayLog(items):'<p class="card-sub">Chưa ghi gì cho ngày này.</p>'}${dayNotes?`<div class="cal-day-notes">${dayNotes}</div>`:''}</section>`;
+  return `<section class="card cal-day-panel" id="cal-day-panel"><div class="card-head"><div><h2>${dateLabel(selected,true)}</h2><p class="card-sub">${items.length} mục đã ghi</p></div>${ro?'':`<div class="page-tools compact-tools">${button('Ghi ăn uống','cal-log','','plus',`data-date="${selected}" data-target="eat"`)}${button('Ghi tập luyện','cal-log','','plus',`data-date="${selected}" data-target="gym"`)}</div>`}</div>${cal.renderDayHeadline(day,targets)}${items.length?dayLog(items):'<p class="card-sub">Chưa ghi gì cho ngày này.</p>'}</section>`;
 }
 function historyResultsBody(){
   if(state.search){
@@ -878,22 +877,22 @@ function applyPendingNoteHighlight(){
     if(noteJump!==targetInfo||route()!=='history'||state.historySelectedDate!==targetInfo.date)return;
     const panel=$('#cal-day-panel');
     if(!panel)return;
-    if(targetInfo.mode==='trainer'){
+    if(targetInfo.mode==='trainer'||!(targetInfo.targetKind&&targetInfo.targetId)){
       noteJump=null;
       scrollToDayPanel(panel);
       return;
     }
-    let el=null;
-    if(targetInfo.targetKind&&targetInfo.targetId){
-      el=[...panel.querySelectorAll('[data-log-kind][data-log-id]')].find(n=>n.dataset.logKind===targetInfo.targetKind&&n.dataset.logId===targetInfo.targetId)||null;
-    }
+    let el=[...panel.querySelectorAll('[data-log-kind][data-log-id]')].find(n=>n.dataset.logKind===targetInfo.targetKind&&n.dataset.logId===targetInfo.targetId)||null;
     if(!el&&targetInfo.noteId){
       el=[...panel.querySelectorAll('[data-note-id]')].find(n=>n.dataset.noteId===targetInfo.noteId)||null;
     }
-    if(!el&&targetInfo.fetched){
-      el=panel.querySelector('.coach-notes-card')||panel;
+    if(!el){
+      if(targetInfo.fetched){
+        noteJump=null;
+        scrollToDayPanel(panel);
+      }
+      return;
     }
-    if(!el)return;
     el.classList.add('note-jump-highlight');
     if(!highlightTimer){
       const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
