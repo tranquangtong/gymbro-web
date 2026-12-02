@@ -86,25 +86,29 @@ async function estimateMeals(request, env, fetchImpl) {
   const maxTokens = Number.isSafeInteger(configuredMaxTokens) && configuredMaxTokens > 0 ? configuredMaxTokens : 900;
   const content = [{ type: 'text', text: prompt }, ...images.map(url => ({ type: 'image_url', image_url: { url } }))];
   const upstreamError = () => new StoreError('Groq chưa trả được kết quả ước tính. Vui lòng thử lại sau.', 502);
+  // Upstream diagnostics can echo request data.
+  const redactMessage = message => typeof message === 'string'
+    ? [prompt, JSON.stringify(prompt).slice(1, -1), ...images, env.GROQ_API_KEY]
+      .reduce((log, value) => log.replaceAll(value, '[redacted]'), message)
+    : undefined;
   let response;
   try {
     response = await fetchImpl(GROQ_URL, {
-      method: 'POST', redirect: 'error',
+      method: 'POST', redirect: 'manual',
       headers: { authorization: `Bearer ${env.GROQ_API_KEY}`, 'content-type': 'application/json' },
       body: JSON.stringify({
         model, messages: [{ role: 'user', content }], temperature: 0.2,
         max_tokens: maxTokens, reasoning_effort: 'none'
       })
     });
-  } catch { throw upstreamError(); }
+  } catch (err) {
+    console.log('Groq meal estimate fetch failed', redactMessage(err?.message));
+    throw upstreamError();
+  }
+  if (response.status >= 300 && response.status < 400) throw upstreamError();
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    const message = data?.error?.message;
-    // Groq can echo input in its error message.
-    const safeMessage = typeof message === 'string'
-      ? [prompt, JSON.stringify(prompt).slice(1, -1), ...images, env.GROQ_API_KEY]
-        .reduce((log, value) => log.replaceAll(value, '[redacted]'), message)
-      : '';
+    const safeMessage = redactMessage(data?.error?.message) ?? '';
     console.log('Groq meal estimate failed', { status: response.status, message: safeMessage });
     if (response.status === 413) throw new StoreError('Yêu cầu vượt giới hạn gói miễn phí của Groq. Hãy thử gửi ít ảnh hoặc ít món hơn.', 413);
     if (response.status === 429) throw new StoreError('Groq đang giới hạn số lượt ước tính. Vui lòng thử lại sau.', 429);
