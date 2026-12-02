@@ -249,6 +249,29 @@ export function createQuickUI(env){
   async function estimatePhotoFile(photo){const l=photoLabel(photo);try{return await labeledPhotoFile(photo,l.label,l.name);}catch{return new File([photoFile(photo)],l.name,{type:'image/jpeg'});}}
   const missingPhotoNote=n=>`${n} ảnh không còn tải được. Ảnh được giữ 7 ngày rồi tự xoá; ảnh chụp trước khi có đồng bộ ảnh chỉ nằm trên máy đã chụp. AI vẫn ước tính được từ mô tả món.`;
   async function loadEstimatePhotos(e,repo){const ids=e.q.items.flatMap(x=>x.record.photo_ids||[]);const results=await Promise.allSettled(ids.map(id=>repo.getPhoto(id)));const photos=[],missing=results.filter(r=>r.status!=='fulfilled').length;for(const r of results)if(r.status==='fulfilled')photos.push(r.value);const prev=estimate;estimate=e;const files=await Promise.all(photos.map(estimatePhotoFile));estimate=prev;return {photos,files,photoError:missing?missingPhotoNote(missing):''};}
+  async function blobToDataUrl(blob){
+    if(typeof FileReader!=='undefined'){
+      return new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(String(reader.result||''));
+        reader.onerror=()=>reject(Error('Không đọc được dữ liệu ảnh.'));
+        reader.readAsDataURL(blob);
+      });
+    }
+    const bytes=new Uint8Array(await blob.arrayBuffer());
+    let bin='';
+    for(let i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);
+    return `data:${blob.type||'image/jpeg'};base64,${btoa(bin)}`;
+  }
+  async function estimateImagesForGroq(e){
+    if(!e.photos.length)return [];
+    if(e.photos.length<=3)return Promise.all(e.files.map(blobToDataUrl));
+    const prev=estimate;estimate=e;
+    try{
+      const items=e.photos.map(p=>({photo:p,label:photoLabel(p).label}));
+      return [await blobToDataUrl(await collageBlob(items,'image/jpeg'))];
+    }finally{estimate=prev;}
+  }
   const readStorage=()=>{try{return globalThis.localStorage;}catch{return null;}};
   const markHelpSeen=()=>{helpSeenInSession=true;try{readStorage()?.setItem?.(ESTIMATE_HELP_KEY,'1');}catch{}};
   function startDemo(){
@@ -327,6 +350,10 @@ export function createQuickUI(env){
       frame('Tính kcal tập luyện',`<p class="form-note">${dateLabel(estimate.date,true)} · ${estimate.rows.length} mục. Dùng cách tính GAS legacy ngay trong app, không cần AI.</p><p class="form-note">Thiếu thời gian bài tạ: dùng giả định tập + nghỉ theo từng set. Thời gian giả định chỉ phục vụ tính kcal, không ghi thành phút tập thực tế. Mức trợ lực không được xem là tạ nâng.</p>${field('Tổng phút buổi tập (không bắt buộc, gồm cả nghỉ)','session-minutes',estimate.sessionMinutes,'number','min="1" max="1440"')}${btn('Tính kcal ngay','calculate-workout','primary')}${estimate.result?preview(estimate.result,'workouts')+btn('Áp dụng kết quả','apply-estimate','primary'):''}<details class="exchange-steps"><summary>Tinh chỉnh bằng AI (tùy chọn)</summary><p class="form-note">Prompt có sẵn baseline và giả định. Không cần nhập phút để estimate bài tạ.</p>${prompt}<div class="estimate-paste">${btn('Dán & đọc kết quả','paste-estimate','primary')}<label class="field">Hoặc dán JSON AI trả về vào đây<textarea id="estimate-output" rows="5" spellcheck="false" autocapitalize="off" autocorrect="off">${esc(estimate.text)}</textarea></label>${btn('Đọc kết quả','parse-estimate')}</div></details>`);
       return;
     }
+    if(estimate.groqLoading){
+      frame('Ước tính bữa ăn',`<div class="estimate-intro"><p class="form-note">${dateLabel(estimate.date,true)} · ${estimate.rows.length} món còn thiếu số liệu · Món đã đủ kcal và P/C/F được bỏ qua.</p></div><div class="groq-estimate-status" role="status" aria-live="polite"><span class="btn-spinner" aria-hidden="true"></span><span>Đang ước tính bằng Groq… Vui lòng đợi trong giây lát.</span></div>`);
+      return;
+    }
     frame('Ước tính bữa ăn',`<div class="estimate-intro"><p class="form-note">${dateLabel(estimate.date,true)} · ${estimate.rows.length} món còn thiếu số liệu · Món đã đủ kcal và P/C/F được bỏ qua.</p><button type="button" class="text-button" data-quick="estimate-help" data-from="estimate">Xem hướng dẫn</button></div><div class="exchange-steps"><strong>1. Gửi sang AI</strong><div class="page-tools">${btn(estimate.q?'Tạo lại prompt':'Tạo prompt','generate-prompt',estimate.q?'':'primary')}</div>${estimate.q?`<ol class="estimate-steps"><li><span>Copy prompt rồi dán vào một cuộc trò chuyện mới trong app AI (ChatGPT, Claude, Gemini…).</span>${btn('Copy prompt','copy-prompt','primary')}</li><li><span>${estimate.photos.length?`Đính kèm ${estimate.photos.length} ảnh. Mỗi ảnh đã được in nhãn "Món N" để AI ghép đúng món.${canShareFiles()?' Trên điện thoại: bấm Chia sẻ ảnh + prompt rồi chọn thẳng app AI (ChatGPT, Claude…), đừng chọn Sao chép (Sao chép chỉ giữ được ảnh).':canCopyImages()?' Trên máy tính: bấm Copy ảnh ghép rồi dán vào app AI, sau đó bấm Copy prompt và dán tiếp.':''}`:'Không có ảnh để đính kèm; AI sẽ ước tính từ mô tả.'}</span>${estimate.photos.length?`<span class="page-tools">${canShareFiles()?btn('Chia sẻ ảnh + prompt','share-estimate','primary'):''}${canCopyImages()?btn('Copy ảnh ghép','copy-all',canShareFiles()?'':'primary'):''}</span><details class="prompt-details"><summary>Từng ảnh riêng</summary><span class="page-tools">${canCopyImages()?estimate.photos.map((p,i)=>btn('Copy ảnh món '+photoLabel(p).n,'copy-photo','',`data-index="${i}"`)).join(''):''}${estimate.photos.map((p,i)=>btn('Tải ảnh món '+photoLabel(p).n,'download-photo','text-button',`data-index="${i}"`)).join('')}</span></details>`:''}</li><li><span>Gửi. Khi AI trả lời xong, bấm nút copy dưới câu trả lời rồi bấm Dán &amp; đọc kết quả ở bước 2.</span></li></ol>${estimate.photos.length?`<div class="photo-strip">${estimate.photos.map(p=>`<figure><img src="${p.data_url}" alt="Ảnh ${esc(photoLabel(p).label)}"><figcaption>${esc(photoLabel(p).label)}</figcaption></figure>`).join('')}</div>`:''}${estimate.photoError?`<p class="form-note">${esc(estimate.photoError)}</p>`:''}<details class="prompt-details"><summary>Xem prompt · ${requestPrompt(estimate.q).length.toLocaleString('vi-VN')} ký tự</summary><textarea id="prompt-text" readonly rows="8">${esc(requestPrompt(estimate.q))}</textarea></details>`:''}</div><div class="exchange-steps"><div class="estimate-paste"><strong>2. Dán kết quả</strong><p class="form-note">Copy câu trả lời của AI rồi bấm <strong>Dán &amp; đọc kết quả</strong>, không cần mở bàn phím. Dán cả câu trả lời cũng được; app tự lấy khối JSON ở cuối.</p>${btn('Dán & đọc kết quả','paste-estimate','primary')}<label class="field"><span class="sr-only">JSON kết quả</span><textarea id="estimate-output" rows="5" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder='{"r":"mã prompt","m":[[1,510,24,45,26]]}'>${esc(estimate.text)}</textarea></label><div class="page-tools">${btn('Đọc kết quả','parse-estimate')}<label class="button upload-label">Nhập file JSON<input class="sr-only" type="file" id="estimate-result-file" accept=".json,.txt,application/json,text/plain"></label></div></div>${estimate.result?preview(estimate.result,'meals')+btn('Áp dụng kết quả','apply-estimate','primary'):''}</div>`);
   }
   async function generatePrompt(){
@@ -347,8 +374,50 @@ export function createQuickUI(env){
     e.text=JSON.stringify({app:'GymBro',version:1,request_id:e.q.request_id,date:e.date,kind:'workouts',items:calculated.map(r=>({id:r.id,kcal_burned:num(r.kcal_burned_est),notes:r.kcal_estimation_notes}))});
     e.result=parseEstimate(e.text,e.q,rows,e.scope);storeRequest(e.q);rememberEstimate();drawEstimate();
   }
+  async function openEstimateWithGroq(){
+    if(readOnly()||!writable())return;
+    const s=getState();
+    if(typeof s.repo?.estimateMealsWithGroq!=='function')return;
+    rememberCompose();schedulePersistEstimate.flush();
+    const initialRows=active(s.data.WebMeals).filter(r=>r.date===s.date&&needsMealEstimate(r));
+    if(!initialRows.length){toast('Không có món cần ước tính: các món đã đủ kcal và P/C/F, hoặc ngày này chưa có món.');return;}
+    const e={type:'meals',scope:scope(),date:s.date,rows:initialRows,photos:[],files:[],q:null,text:'',result:null,sessionMinutes:'',photoError:'',groqLoading:true};
+    estimate=e;ctx={view:'estimate'};drawEstimate();
+    try{
+      const fresh=await getState().repo.load();
+      if(estimate!==e||!dialog.open)return;
+      scopeGuard(e.scope);
+      let rows=e.rows.map(r=>fresh.WebMeals.find(x=>x.id===r.id)).filter(r=>r&&!r.deleted);
+      if(rows.length!==e.rows.length)throw Error('Nhật ký đã thay đổi. Đóng và mở lại ước tính.');
+      rows=rows.filter(needsMealEstimate);
+      if(!rows.length){e.q=null;e.result=null;e.groqLoading=false;sessionStorage.removeItem(requestKey('meals'));sessionStorage.removeItem(requestKey('meals')+'.result');dialog.close();toast('Các món đã đủ kcal và P/C/F. Không cần ước tính.');return;}
+      e.rows=rows;
+      e.q=makeRequest('meals',e.date,rows,{scope:e.scope,weight:workoutWeight(fresh.WebProfile,e.date),sessionMinutes:null,missingOnly:true});
+      e.photos=[];e.files=[];e.result=null;e.text='';e.photoError='';
+      Object.assign(e,await loadEstimatePhotos(e,getState().repo));
+      if(estimate!==e||!dialog.open)return;
+      scopeGuard(e.scope);
+      storeRequest(e.q);rememberEstimate();
+      const prompt=requestPrompt(e.q);
+      const images=await estimateImagesForGroq(e);
+      if(estimate!==e||!dialog.open)return;
+      scopeGuard(e.scope);
+      const rawText=await getState().repo.estimateMealsWithGroq({prompt,images});
+      if(estimate!==e||!dialog.open)return;
+      scopeGuard(e.scope);
+      e.text=rawText;e.result=null;e.groqLoading=false;
+      rememberEstimate();
+      drawEstimate();
+      await parseOutput();
+    }catch(err){
+      if(estimate!==e||!dialog.open)return;
+      e.groqLoading=false;
+      drawEstimate();
+      error(err);
+    }
+  }
   async function parseOutput(){
-    const e=estimate;e.text=$('#estimate-output').value;rememberEstimate();scopeGuard(e.scope);const data=await getState().repo.load();scopeGuard(e.scope);e.result=parseEstimate(e.text,e.q,data[table(e.type)],e.scope);drawEstimate();
+    const e=estimate,output=$('#estimate-output');if(output)e.text=output.value;rememberEstimate();scopeGuard(e.scope);const data=await getState().repo.load();scopeGuard(e.scope);e.result=parseEstimate(e.text,e.q,data[table(e.type)],e.scope);drawEstimate();
     // Show what was read: the preview can sit below the fold on a phone, and an identical re-read looks like nothing happened.
     if(estimate===e&&e.result){dialog.querySelector('.parse-preview')?.scrollIntoView({block:'nearest',behavior:'smooth'});toast(`Đã đọc kết quả cho ${e.result.length} món. Kiểm tra rồi bấm Áp dụng.`);}
   }
@@ -459,6 +528,7 @@ export function createQuickUI(env){
     if(a==='download-entry-photo')return downloadFile(photoFile(ctx.photos[Number(el.dataset.index)]));
     if(a==='unlink-photo'){scopeGuard(ctx.scope);const id=ctx.photos[Number(el.dataset.index)].id,r={...ctx.record,photo_ids:ctx.record.photo_ids.filter(x=>x!==id),updated_at:new Date().toISOString(),_originalUpdatedAt:ctx.record.updated_at};await getState().repo.saveMany('WebMeals',[r]);await reload();render();ctx.record=getState().data.WebMeals.find(x=>x.id===r.id);ctx.photos=ctx.photos.filter(p=>p.id!==id);return drawPhotos();}
     if(a==='estimate-meals'||a==='estimate-workouts')return openEstimate(a==='estimate-meals'?'meals':'workouts',el.dataset.id||null);
+    if(a==='estimate-meals-groq')return openEstimateWithGroq();
     if(a==='demo-step'){demoPlayer?.goTo(Number(el.dataset.step));return;}
     if(a==='demo-toggle'){if(demoPlayer)demoPlayer.state().playing?demoPlayer.pause():demoPlayer.play();return;}
     if(a==='demo-replay'){demoPlayer?.replay();return;}
@@ -508,5 +578,5 @@ export function createQuickUI(env){
   }
   const cleanup=()=>{purgeMemoryPhotos();purgeLocalPhotoCache().catch(()=>{});};
   cleanup();setInterval(cleanup,60*1000);document.addEventListener('visibilitychange',()=>{if(document.hidden)flushDrafts();else cleanup();});
-  return {open,openEstimate,showLibrary,showPhotos,trigger,reset};
+  return {open,openEstimate,openEstimateWithGroq,showLibrary,showPhotos,trigger,reset};
 }

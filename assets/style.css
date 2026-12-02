@@ -1769,3 +1769,51 @@ body:has(dialog[open]) .notes-fab-btn{opacity:0;visibility:hidden;pointer-events
 @media (prefers-reduced-motion:no-preference){
   .trainer-nav-caret svg{transition:transform .16s ease}
 }
+
+/* Admin-only GenAI Groq meal-estimate button & loading status */
+.groq-estimate-button{
+  --groq-bg-a:color-mix(in srgb,var(--accent) 22%,#ffffff);
+  --groq-bg-b:#f9cde0;
+  --groq-border:color-mix(in srgb,var(--accent) 45%,#e692b8);
+  --groq-ink:#1a2d4c;
+  position:relative;overflow:hidden;
+  border-color:var(--groq-border);
+  background:linear-gradient(120deg,var(--groq-bg-a) 0%,var(--groq-bg-b) 50%,var(--groq-bg-a) 100%);
+  background-size:200% 100%;
+  background-position:0% 50%;
+  color:var(--groq-ink);
+  box-shadow:0 1px 2px color-mix(in srgb,var(--accent) 18%,transparent);
+}
+.groq-estimate-button:hover,.groq-estimate-button:focus-visible{
+  background:linear-gradient(120deg,var(--groq-bg-a) 0%,var(--groq-bg-b) 50%,var(--groq-bg-a) 100%);
+  background-size:200% 100%;
+  filter:brightness(1.03);
+}
+.groq-estimate-button .groq-sparkle{width:18px;height:18px;flex-shrink:0}
+.groq-estimate-button .sparkle-main,.groq-estimate-button .sparkle-sub{transform-box:fill-box;transform-origin:center}
+@media (prefers-color-scheme:dark){
+  .groq-estimate-button{
+    --groq-bg-a:color-mix(in srgb,var(--accent) 28%,var(--surface));
+    --groq-bg-b:color-mix(in srgb,#f4b6d2 26%,var(--surface));
+    --groq-border:color-mix(in srgb,var(--accent) 52%,#f4b6d2);
+    --groq-ink:var(--ink);
+  }
+}
+@keyframes groq-shimmer{
+  0%,100%{background-position:0% 50%}
+  50%{background-position:100% 50%}
+}
+@keyframes groq-sparkle-twinkle{
+  0%,100%{opacity:1;transform:scale(1)}
+  50%{opacity:.7;transform:scale(.84)}
+}
+@media (prefers-reduced-motion:no-preference){
+  .groq-estimate-button{animation:groq-shimmer 6s ease-in-out infinite}
+  .groq-estimate-button .sparkle-main{animation:groq-sparkle-twinkle 3.2s ease-in-out infinite}
+  .groq-estimate-button .sparkle-sub{animation:groq-sparkle-twinkle 3.2s ease-in-out 1.4s infinite}
+}
+@media (prefers-reduced-motion:reduce){
+  .groq-estimate-button,.groq-estimate-button .sparkle-main,.groq-estimate-button .sparkle-sub{animation:none}
+}
+.groq-estimate-status{display:flex;align-items:center;gap:10px;margin-top:16px;padding:14px 16px;border-radius:12px;border:1px solid color-mix(in srgb,var(--accent) 35%,#e692b8);background:linear-gradient(120deg,color-mix(in srgb,var(--accent) 14%,var(--surface)),color-mix(in srgb,#f7bfd7 22%,var(--surface)));color:var(--ink);font-weight:500}
+.groq-estimate-status .btn-spinner{color:var(--accent)}
