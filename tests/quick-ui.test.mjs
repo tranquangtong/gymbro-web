@@ -462,6 +462,41 @@ test('eatPage renders Ước tính với Groq only for admin when writable and e
  assert.doesNotMatch(renderEat({admin:true,readOnly:false,hasGroq:false}),/estimate-meals-groq|Ước tính với Groq/);
 });
 
+test('gymPage renders Ước tính với Groq only for admin when writable and estimateExerciseWithGroq is available',()=>{
+ const app=readFileSync(new URL('../src/app.js',import.meta.url),'utf8');
+ const fnSrc=app.slice(app.indexOf('function gymPage(){'),app.indexOf('\nfunction renderCalDayPanel('));
+ const renderGym=({admin=false,emailVerified=true,readOnly=false,hasGroq=true}={})=>{
+  const user=admin?{email:'admin@example.com',emailVerified}:{email:'member@example.com',emailVerified};
+  const repo={s:{auth:{currentUser:user}},...(hasGroq?{estimateExerciseWithGroq:async()=>({kind:'strength',group:'back',met:5,minutes_per_set:2.5,note:'ok'})}:{})};
+  const ctx={
+   state:{date:'2026-11-01',repo,data:{WebWorkouts:[],CoachNotes:[]}},
+   isReadOnly:()=>readOnly,
+   isAdmin:u=>Boolean(u?.email==='admin@example.com'&&u?.emailVerified),
+   filtered:()=>[],
+   workoutSummary:()=>({sets:0,minutes:0}),
+   num:()=>null,
+   previousSessionIndex:()=>null,
+   heading:()=>'',quickDate:()=>'',floatingLogActions:()=>'',
+   fmt:v=>String(v??''),icon:n=>`<i data-i="${n}"></i>`,
+   button:(text,action)=>`<button data-action="${action}">${text}</button>`,
+   logRow:()=>'',
+   renderDayNotesCard:()=>'',notesForDate:()=>[],canEditNote:()=>false,esc:v=>String(v??''),dateLabel:d=>d,card:()=>''
+  };
+  return runInNewContext(`${fnSrc}\ngymPage();`,ctx);
+ };
+ const adminHtml=renderGym({admin:true,readOnly:false,hasGroq:true});
+ assert.match(adminHtml,/data-quick="estimate-workouts"[\s\S]*data-quick="estimate-workouts-groq"/);
+ assert.match(adminHtml,/class="button groq-estimate-button"[^>]*data-quick="estimate-workouts-groq"/);
+ assert.match(adminHtml,/class="groq-sparkle"/);
+ assert.match(adminHtml,/Ước tính với Groq/);
+ const memberHtml=renderGym({admin:false,readOnly:false,hasGroq:true});
+ assert.match(memberHtml,/data-quick="estimate-workouts"/);
+ assert.doesNotMatch(memberHtml,/estimate-workouts-groq|Ước tính với Groq/);
+ assert.doesNotMatch(renderGym({admin:true,emailVerified:false,readOnly:false,hasGroq:true}),/estimate-workouts-groq|Ước tính với Groq/);
+ assert.doesNotMatch(renderGym({admin:true,readOnly:true,hasGroq:true}),/estimate-workouts-groq|Ước tính với Groq/);
+ assert.doesNotMatch(renderGym({admin:true,readOnly:false,hasGroq:false}),/estimate-workouts-groq|Ước tính với Groq/);
+});
+
 test('Groq meal estimate sends at most one image, previews without saving, and shows errors',async t=>{
  const oldImage=Object.getOwnPropertyDescriptor(globalThis,'Image');
  Object.defineProperty(globalThis,'Image',{configurable:true,writable:true,value:class{naturalWidth=100;naturalHeight=100;async decode(){}}});
@@ -537,39 +572,17 @@ test('Groq meal estimate sends at most one image, previews without saving, and s
  assert.equal(errBox.textContent,'Groq đang giới hạn số lượt ước tính.');
 });
 
-test('Workout estimate dialog shows Groq button only for admin with unknown exercises, and picker uses ExerciseLibrary',async t=>{
+test('Normal workout estimate dialog has no Groq button even for admin with unknown exercises, and picker uses ExerciseLibrary',async t=>{
  const workout={id:'w1',date:'2026-11-01',exercise:'Farmer carry',kind:'strength',sets_json:JSON.stringify([{weight_kg:20,reps:12}]),duration_min:'',notes:'',updated_at:'2026-11-01T08:00:00Z'};
- const known={id:'w2',date:'2026-11-01',exercise:'Lat pulldown',kind:'strength',sets_json:JSON.stringify([{weight_kg:40,reps:12}]),duration_min:'',notes:'',updated_at:'2026-11-01T08:00:00Z'};
  const adminUser={email:ADMIN_EMAIL,emailVerified:true};
 
- const openWorkoutEstimate=async({user=adminUser,readOnly=false,hasGroq=true,rows=[workout],library=[]}={})=>{
-  const c=composer(t);
-  c.state.data.WebWorkouts=rows;
-  c.state.data.ExerciseLibrary=library;
-  c.state.repo={ownerUid:'test',uid:'test',readOnly,s:{auth:{currentUser:user}},...(hasGroq?{estimateExerciseWithGroq:async()=>({kind:'strength',group:'lower_compound',met:6,minutes_per_set:3,note:'ok'})}:{})};
-  await c.ui.openEstimate('workouts');
-  return c;
- };
-
- // Admin + unknown exercise -> shows section & sparkle button.
- const adminC=await openWorkoutEstimate();
- assert.match(adminC.dialog.innerHTML,/Bài chưa có trong danh sách/);
- assert.match(adminC.dialog.innerHTML,/class="button small groq-estimate-button"[^>]*data-quick="estimate-exercise-groq"[^>]*data-id="w1"/);
- assert.match(adminC.dialog.innerHTML,/class="groq-sparkle"/);
- assert.match(adminC.dialog.innerHTML,/Ước tính với Groq/);
-
- // Non-admin, unverified admin, missing repo method, read-only, or known-only -> hidden.
- for(const opts of [
-  {user:{email:'member@example.com',emailVerified:true}},
-  {user:{email:ADMIN_EMAIL,emailVerified:false}},
-  {hasGroq:false},
-  {readOnly:true},
-  {rows:[known]},
-  {rows:[workout],library:[{id:'ex1',name:'Farmer carry',aliases:[],kind:'strength',group:'lower_compound',met:6,minutes_per_set:3,source:'groq',source_note:'',updated_at:'2026-11-01T07:00:00Z'}]}
- ]){
-  const c=await openWorkoutEstimate(opts);
-  assert.doesNotMatch(c.dialog.innerHTML,/Bài chưa có trong danh sách|estimate-exercise-groq/);
- }
+ const c=composer(t);
+ c.state.data.WebWorkouts=[workout];
+ c.state.data.ExerciseLibrary=[];
+ c.state.repo={ownerUid:'test',uid:'test',readOnly:false,s:{auth:{currentUser:adminUser}},estimateExerciseWithGroq:async()=>({kind:'strength',group:'lower_compound',met:6,minutes_per_set:3,note:'ok'})};
+ await c.ui.openEstimate('workouts');
+ assert.match(c.dialog.innerHTML,/Tính kcal tập luyện/);
+ assert.doesNotMatch(c.dialog.innerHTML,/Bài chưa có trong danh sách|estimate-exercise-groq|groq-estimate-button|Ước tính với Groq/);
 
  // Custom ExerciseLibrary entry appears in the workout composer picker.
  const pickerC=composer(t);
@@ -579,33 +592,50 @@ test('Workout estimate dialog shows Groq button only for admin with unknown exer
  assert.match(pickerC.dialog.innerHTML,/Mini stepper/);
 });
 
-test('Groq exercise estimate previews with override, handles per-row errors, and saves to ExerciseLibrary on Áp dụng without duplicates',async t=>{
- const workout={id:'w1',date:'2026-11-01',exercise:'Farmer carry',kind:'strength',sets_json:JSON.stringify([{weight_kg:20,reps:12},{weight_kg:20,reps:12},{weight_kg:20,reps:12}]),duration_min:'',notes:'cầm tạ đi',updated_at:'2026-11-01T08:00:00Z'};
+test('estimate-workouts-groq auto-runs sequentially for unknown exercises only, retries on error, handles known-only days, and saves on Áp dụng without duplicates',async t=>{
+ const w1={id:'w1',date:'2026-11-01',exercise:'Farmer carry',kind:'strength',sets_json:JSON.stringify([{weight_kg:20,reps:12},{weight_kg:20,reps:12},{weight_kg:20,reps:12}]),duration_min:'',notes:'cầm tạ đi',updated_at:'2026-11-01T08:00:00Z'};
+ const known={id:'w_known',date:'2026-11-01',exercise:'Lat pulldown',kind:'strength',sets_json:JSON.stringify([{weight_kg:40,reps:12}]),duration_min:'',notes:'',updated_at:'2026-11-01T08:01:00Z'};
+ const w2={id:'w2',date:'2026-11-01',exercise:'Sled push',kind:'strength',sets_json:JSON.stringify([{weight_kg:50,reps:10}]),duration_min:'',notes:'đẩy xe',updated_at:'2026-11-01T08:02:00Z'};
  const c=composer(t);
- const calls=[],savedExercises=[],savedWorkouts=[];
+ const calls=[],savedExercises=[],savedWorkouts=[],pendingResolvers=[];
+ let inFlight=0,maxInFlight=0;
  c.state.data.WebProfile=[{id:'p1',date:'2026-11-01',weight_kg:80,updated_at:'2026-11-01T07:00:00Z'}];
- c.state.data.WebWorkouts=[workout];
+ c.state.data.WebWorkouts=[w1,known,w2];
  c.state.data.ExerciseLibrary=[];
- let resolveGroq,groqStarted;
- const groqReady=new Promise(resolve=>{groqStarted=resolve;});
  c.state.repo={
   ownerUid:'test',uid:'test',s:{auth:{currentUser:{email:ADMIN_EMAIL,emailVerified:true}}},
   load:async()=>c.state.data,
-  estimateExerciseWithGroq:req=>{calls.push(['groq',req]);groqStarted();return new Promise(resolve=>{resolveGroq=resolve;});},
+  estimateExerciseWithGroq:req=>{
+   calls.push(['groq',req]);
+   inFlight++;maxInFlight=Math.max(maxInFlight,inFlight);
+   return new Promise((resolve,reject)=>{
+    pendingResolvers.push({
+     resolve:v=>{inFlight--;resolve(v);},
+     reject:err=>{inFlight--;reject(err);}
+    });
+   });
+  },
   saveExercise:async entry=>{calls.push(['saveExercise',entry]);savedExercises.push(entry);},
   saveMany:async(table,rows)=>{calls.push(['saveMany',table,rows]);savedWorkouts.push(...rows);}
  };
 
- await c.ui.openEstimate('workouts');
- const pending=c.ui.trigger({dataset:{quick:'estimate-exercise-groq',id:'w1'}});
- await groqReady;
- assert.equal(calls.length,1);
+ // 1. Toolbar trigger auto-runs Groq sequentially for unknown exercises only.
+ const pending=c.ui.trigger({dataset:{quick:'estimate-workouts-groq'}});
+ assert.equal(c.dialog.open,true);
+ assert.equal(calls.length,1,'only first unknown row starts immediately');
  assert.deepEqual(calls[0][1],{name:'Farmer carry',kind:'strength',notes:'cầm tạ đi'});
  assert.match(c.dialog.innerHTML,/Đang ước tính…/);
+ assert.doesNotMatch(c.dialog.innerHTML,/data-quick="estimate-exercise-groq"/);
  assert.equal(savedExercises.length,0);
  assert.equal(savedWorkouts.length,0);
 
- resolveGroq({kind:'strength',group:'lower_compound',met:6.2,minutes_per_set:3,note:'Bài kéo nặng toàn thân'});
+ pendingResolvers[0].resolve({kind:'strength',group:'lower_compound',met:6.2,minutes_per_set:3,note:'Bài kéo nặng toàn thân'});
+ await new Promise(setImmediate);
+ assert.equal(calls.length,2,'second unknown row runs only after first finishes; known row is skipped');
+ assert.deepEqual(calls[1][1],{name:'Sled push',kind:'strength',notes:'đẩy xe'});
+ assert.equal(maxInFlight,1,'Groq exercise requests must run sequentially');
+
+ pendingResolvers[1].reject(Error('Groq đang giới hạn số lượt ước tính.'));
  await pending;
  assert.equal(savedExercises.length,0,'must not save exercise before Áp dụng');
  assert.equal(savedWorkouts.length,0,'must not save workout before Áp dụng');
@@ -615,14 +645,25 @@ test('Groq exercise estimate previews with override, handles per-row errors, and
  assert.match(c.dialog.innerHTML,/Bài kéo nặng toàn thân/);
  assert.match(c.dialog.innerHTML,/data-exercise-save="w1" checked/);
  assert.match(c.dialog.innerHTML,/MET theo ước tính riêng \(Groq\)/);
+ assert.match(c.dialog.innerHTML,/unknown-exercise-error[^>]*>Groq đang giới hạn số lượt ước tính\./);
+ assert.match(c.dialog.innerHTML,/data-quick="estimate-exercise-groq"[^>]*data-id="w2"[^>]*>Thử lại/);
+ assert.doesNotMatch(c.dialog.innerHTML,/data-quick="estimate-exercise-groq"[^>]*data-id="w1"/);
  assert.match(c.dialog.innerHTML,/Áp dụng kết quả/);
 
- // Apply saves ExerciseLibrary before saving WebWorkouts.
+ // 2. Retry on errored row succeeds and clears the retry button; unchecking skips saveExercise.
+ c.state.repo.estimateExerciseWithGroq=async()=>({kind:'strength',group:'lower_compound',met:7,minutes_per_set:2.5,note:'Đẩy nặng'});
+ await c.ui.trigger({dataset:{quick:'estimate-exercise-groq',id:'w2'}});
+ assert.doesNotMatch(c.dialog.innerHTML,/unknown-exercise-error|Thử lại/);
+ assert.match(c.dialog.innerHTML,/7 MET/);
+ assert.match(c.dialog.innerHTML,/data-exercise-save="w2" checked/);
+ c.dialogEvents.change({target:{dataset:{exerciseSave:'w2'},checked:false}});
+
+ // 3. Apply saves checked ExerciseLibrary entry before saving WebWorkouts.
  await c.ui.trigger({dataset:{quick:'apply-estimate'}});
  assert.equal(savedExercises.length,1);
- assert.equal(savedWorkouts.length,1);
- assert.equal(calls[1][0],'saveExercise');
- assert.equal(calls[2][0],'saveMany');
+ assert.equal(savedWorkouts.length,3);
+ assert.equal(calls.at(-2)[0],'saveExercise');
+ assert.equal(calls.at(-1)[0],'saveMany');
  assert.equal(savedExercises[0].name,'Farmer carry');
  assert.deepEqual(savedExercises[0].aliases,[]);
  assert.equal(savedExercises[0].kind,'strength');
@@ -632,30 +673,24 @@ test('Groq exercise estimate previews with override, handles per-row errors, and
  assert.equal(savedExercises[0].source,'groq');
  assert.equal(savedExercises[0].source_note,'Bài kéo nặng toàn thân');
 
- // Duplicate exercise key in ExerciseLibrary is not saved again.
- c.state.data.ExerciseLibrary=[savedExercises[0]];
- c.state.repo.estimateExerciseWithGroq=async()=>({kind:'strength',group:'lower_compound',met:6.2,minutes_per_set:3,note:'ok'});
- const w2={...workout,id:'w2',exercise:'farmer-carry'};
- c.state.data.WebWorkouts=[w2];
- // Temporarily remove from state.data.ExerciseLibrary when opening so button is shown, then present on repo.load() during apply.
+ // 4. Duplicate exercise key in ExerciseLibrary is not saved again.
+ const wDup={...w1,id:'w3',exercise:'farmer-carry'};
+ c.state.data.WebWorkouts=[wDup];
  c.state.data.ExerciseLibrary=[];
- await c.ui.openEstimate('workouts');
- await c.ui.trigger({dataset:{quick:'estimate-exercise-groq',id:'w2'}});
+ c.state.repo.estimateExerciseWithGroq=async()=>({kind:'strength',group:'lower_compound',met:6.2,minutes_per_set:3,note:'ok'});
+ await c.ui.trigger({dataset:{quick:'estimate-workouts-groq'}});
  c.state.data.ExerciseLibrary=[savedExercises[0]];
  await c.ui.trigger({dataset:{quick:'apply-estimate'}});
  assert.equal(savedExercises.length,1,'duplicate key in ExerciseLibrary should not save again');
 
- // Unchecking the checkbox skips saveExercise; Groq error renders per-row error message.
+ // 5. All exercises known -> computes kcal normally without calling Groq and shows short note.
+ let groqCount=0;
+ c.state.data.WebWorkouts=[known];
  c.state.data.ExerciseLibrary=[];
- c.state.data.WebWorkouts=[workout];
- await c.ui.openEstimate('workouts');
- await c.ui.trigger({dataset:{quick:'estimate-exercise-groq',id:'w1'}});
- c.dialogEvents.change({target:{dataset:{exerciseSave:'w1'},checked:false}});
- await c.ui.trigger({dataset:{quick:'apply-estimate'}});
- assert.equal(savedExercises.length,1,'unchecked checkbox must not save to ExerciseLibrary');
-
- c.state.repo.estimateExerciseWithGroq=async()=>{throw Error('Groq đang giới hạn số lượt ước tính.');};
- await c.ui.openEstimate('workouts');
- await c.ui.trigger({dataset:{quick:'estimate-exercise-groq',id:'w1'}});
- assert.match(c.dialog.innerHTML,/unknown-exercise-error[^>]*>Groq đang giới hạn số lượt ước tính\./);
+ c.state.repo.estimateExerciseWithGroq=async()=>{groqCount++;return {kind:'strength',group:'back',met:5,minutes_per_set:2.5,note:'unused'};};
+ await c.ui.trigger({dataset:{quick:'estimate-workouts-groq'}});
+ assert.equal(groqCount,0);
+ assert.match(c.dialog.innerHTML,/Tất cả bài đã có trong danh sách, không cần Groq\./);
+ assert.match(c.dialog.innerHTML,/Áp dụng kết quả/);
+ assert.doesNotMatch(c.dialog.innerHTML,/estimate-exercise-groq/);
 });
