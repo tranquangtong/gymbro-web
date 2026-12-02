@@ -207,9 +207,9 @@ function cellLabel(d,{kcalTarget,proteinTarget}){
   return parts.join(', ');
 }
 
-export function renderCalendar({month,days,stats,insights,selected,current=today(),kcalTarget=null,proteinTarget=null}){
-  const thisMonth=monthOf(current),canNext=month<thisMonth,lead=(days[0]?.weekday)||0;
-  const nav=`<div class="cal-nav"><button class="icon-button" data-action="cal-prev" aria-label="Tháng trước">‹</button><label class="cal-month"><span>${monthLabel(month)}</span><input id="cal-month" type="month" value="${month}" max="${thisMonth}" aria-label="Chọn tháng"></label><button class="icon-button" data-action="cal-next" aria-label="Tháng sau" ${canNext?'':'disabled'}>›</button>${month!==thisMonth?'<button class="text-button" data-action="cal-today">Tháng này</button>':''}</div>`;
+export function renderCalendar({month,days,stats,insights,selected,current=today(),allowFuture=false,kcalTarget=null,proteinTarget=null}){
+  const thisMonth=monthOf(current),canNext=allowFuture||month<thisMonth,lead=(days[0]?.weekday)||0;
+  const nav=`<div class="cal-nav"><button class="icon-button" data-action="cal-prev" aria-label="Tháng trước">‹</button><label class="cal-month"><span>${monthLabel(month)}</span><input id="cal-month" type="month" value="${month}" ${allowFuture?'':`max="${thisMonth}"`} aria-label="Chọn tháng"></label><button class="icon-button" data-action="cal-next" aria-label="Tháng sau" ${canNext?'':'disabled'}>›</button>${month!==thisMonth?'<button class="text-button" data-action="cal-today">Tháng này</button>':''}</div>`;
   const tile=(cls,label,value,sub)=>`<div class="chart-stat ${cls}"><small>${label}</small><strong>${value}</strong><span>${sub}</span></div>`;
   const tiles=`<div class="cal-stats">${tile('intake','Kcal TB / ngày',format(stats.avgIntake),stats.avgIntakePct!==null?`${format(stats.avgIntakePct)}% mục tiêu · đúng ${stats.on}/${stats.withTarget} ngày`:kcalTarget?'chưa đủ số liệu':'chưa đặt mục tiêu')}${tile('protein','Ngày đạt protein',proteinTarget?`${stats.proteinHits}<em>/${stats.proteinDays}</em>`:'—',proteinTarget?`TB ${format(stats.avgProtein)} g · ${format(stats.avgProteinPct)}%`:'chưa đặt mục tiêu')}${tile('burn','Buổi tập',String(stats.sessions),stats.burnKnown?`${format(stats.burnTotal)} kcal ước tính`:'chưa có kcal tập')}${tile('logged','Đã ghi',`${stats.loggedDays}<em>/${stats.closedDays}</em>`,`ngày${stats.closedDays<days.filter(d=>!d.future).length?' · chưa tính hôm nay':''}`)}</div>`;
   const notes=insights.length?`<ul class="cal-insights">${insights.map(i=>`<li class="${i.tone}"><strong>${escape(i.lead)}:</strong> ${escape(i.text)}</li>`).join('')}</ul>`:'<p class="card-sub">Ghi thêm vài ngày để có nhận xét cho tháng này.</p>';
@@ -219,7 +219,7 @@ export function renderCalendar({month,days,stats,insights,selected,current=today
     const p=d.proteinPct===null?'':`<span class="cal-protein" title="Protein ${format(d.proteinPct)}%"><i style="width:${Math.min(100,d.proteinPct).toFixed(0)}%"></i></span><span class="cal-protein-pct">P ${format(d.proteinPct)}%</span>`;
     const burn=d.session?`<span class="cal-burn">${d.burned?format(d.burned)+' tập':'Tập'}</span>`:d.rest?'<span class="cal-burn rest">Nghỉ</span>':'';
     const kcal=d.intake===null?(missing?'<span class="cal-missing">Chưa ghi</span>':''):`<span class="cal-kcal"><b class="full">${format(d.intake)}</b><b class="short">${short(d.intake)}</b>${d.intakeIncomplete?'*':''}</span>`;
-    return `<button type="button" class="${cls}" data-action="cal-day" data-date="${d.date}" ${d.future?'disabled':''} aria-pressed="${d.date===selected}" aria-label="${escape(cellLabel(d,{kcalTarget,proteinTarget}))}"><span class="cal-num">${Number(d.date.slice(8))}</span>${kcal}${p}${burn}</button>`;
+    return `<button type="button" class="${cls}" data-action="cal-day" data-date="${d.date}" ${d.future&&!allowFuture?'disabled':''} aria-pressed="${d.date===selected}" aria-label="${escape(cellLabel(d,{kcalTarget,proteinTarget}))}"><span class="cal-num">${Number(d.date.slice(8))}</span>${kcal}${p}${burn}</button>`;
   }).join('');
   const legend=`<div class="cal-legend"><span><i class="k-under"></i>Thiếu kcal (&lt;90%)</span><span><i class="k-on"></i>Đúng mục tiêu (±10%)</span><span><i class="k-over"></i>Vượt (&gt;110%)</span><span><i class="p-key"></i>Protein so với mục tiêu</span><span><i class="b-key"></i>Kcal tập (ước tính)</span></div>`;
   return `${nav}${tiles}<section class="cal-notes"><h3>Nhận xét</h3>${notes}</section><div class="cal-grid" role="group" aria-label="${monthLabel(month)}">${WEEK.map(w=>`<span class="cal-weekday">${w}</span>`).join('')}${'<span class="cal-pad"></span>'.repeat(lead)}${cells}</div>${legend}`;
@@ -308,8 +308,8 @@ function renderWeekTooltip(d){
   return `<div class="week-tip" id="week-tip-${d.date}" role="region" tabindex="0" aria-label="Chi tiết ${WEEK[d.weekday]} ${dayMonth(d.date)}"><div class="week-tip-head"><strong>${WEEK[d.weekday]}, ${dayMonth(d.date)}/${d.date.slice(0,4)}</strong>${d.today?'<span class="week-tag today">Hôm nay</span>':''}</div><div class="week-tip-totals">${totals}</div>${anyIncomplete?'<p class="week-tip-warn">Tổng chưa đầy đủ (một số món thiếu số liệu).</p>':''}<div class="week-tip-sec"><p class="week-tip-label">Ăn uống</p>${mealsHtml}</div><div class="week-tip-sec"><p class="week-tip-label">Tập luyện</p>${workoutsHtml}${burnLine}</div></div>`;
 }
 
-export function renderWeek({key,days,current=today(),selected=null}){
-  const thisWeek=weekKey(current),canNext=Boolean(thisWeek&&key<thisWeek);
+export function renderWeek({key,days,current=today(),selected=null,allowFuture=false}){
+  const thisWeek=weekKey(current),canNext=allowFuture||Boolean(thisWeek&&key<thisWeek);
   const nav=`<div class="cal-nav week-nav"><button type="button" class="icon-button" data-action="week-prev" aria-label="Tuần trước">‹</button><span class="week-label">${escape(weekLabel(key))}</span><button type="button" class="icon-button" data-action="week-next" aria-label="Tuần sau" ${canNext?'':'disabled'}>›</button>${thisWeek&&key!==thisWeek?'<button type="button" class="text-button" data-action="week-today">Tuần này</button>':''}</div>`;
   const cols=days.map(d=>{
     const missing=!d.future&&!d.today&&d.totals.kcal===null;
@@ -330,7 +330,7 @@ export function renderWeek({key,days,current=today(),selected=null}){
     }).join('')+(d.workouts.length>3?`<span class="week-more">+${d.workouts.length-3} bài</span>`:''):d.rest?'<span class="week-tag rest">Nghỉ</span>':'<span class="week-empty">—</span>';
     const tipTrigger=d.future?'':`<button type="button" class="week-tip-btn" aria-expanded="false" aria-controls="week-tip-${d.date}" aria-label="Xem chi tiết ${WEEK[d.weekday]} ${dayMonth(d.date)}">i</button>${renderWeekTooltip(d)}`;
     const dateLabel=`${WEEK[d.weekday]}, ${dayMonth(d.date)}/${d.date.slice(0,4)}`;
-    return `<div class="week-col${d.future?' future':''}${d.today?' today':''}"><button type="button" class="${cls}" data-action="cal-day" data-date="${d.date}" ${d.future?'disabled':''} aria-pressed="${d.date===selected}" aria-label="${dateLabel}"${d.today?' aria-current="date"':''}><span class="week-day-head"><span class="week-day-name">${WEEK[d.weekday]}</span><span class="week-day-date">${dayMonth(d.date)}</span></span><span class="week-rings">${rings}</span><span class="week-meals">${mealsHtml}</span><span class="week-workouts">${workoutsHtml}</span></button>${tipTrigger}</div>`;
+    return `<div class="week-col${d.future?' future':''}${d.today?' today':''}"><button type="button" class="${cls}" data-action="cal-day" data-date="${d.date}" ${d.future&&!allowFuture?'disabled':''} aria-pressed="${d.date===selected}" aria-label="${dateLabel}"${d.today?' aria-current="date"':''}><span class="week-day-head"><span class="week-day-name">${WEEK[d.weekday]}</span><span class="week-day-date">${dayMonth(d.date)}</span></span><span class="week-rings">${rings}</span><span class="week-meals">${mealsHtml}</span><span class="week-workouts">${workoutsHtml}</span></button>${tipTrigger}</div>`;
   }).join('');
   return `${nav}<div class="week-board" role="group" aria-label="${escape(weekLabel(key))}">${cols}</div>`;
 }

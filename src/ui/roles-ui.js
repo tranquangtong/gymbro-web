@@ -23,17 +23,14 @@ export function renderNoteItem(note,{canEdit=false,esc,dateLabel,showDate=true}=
   const actions=canEdit
     ?`<div class="coach-note-actions"><button type="button" class="text-button coach-note-action" data-action="note-edit" data-id="${esc(note.id)}">Sửa</button><button type="button" class="text-button coach-note-action danger" data-action="note-delete" data-id="${esc(note.id)}">Xóa</button></div>`
     :'';
-  return `<article class="coach-note-item"><header class="coach-note-head"><div class="coach-note-meta"><strong>${author}</strong>${dateText}</div>${actions}</header><p class="coach-note-text">${esc(note.text)}</p></article>`;
+  return `<article class="coach-note-item" data-note-id="${esc(note.id)}"><header class="coach-note-head"><div class="coach-note-meta"><strong>${author}</strong>${dateText}</div>${actions}</header><p class="coach-note-text">${esc(note.text)}</p></article>`;
 }
 
-export function renderDayNotesCard({date,notes,canWrite=false,canEditNote=()=>false,esc,dateLabel,button,card}){
+export function renderDayNotesCard({date,notes,canEditNote=()=>false,esc,dateLabel,card}){
   const list=notes||[];
-  if(!canWrite&&!list.length)return '';
-  const tools=canWrite?button('Thêm nhận xét','note-open','small','comment',`type="button" data-date="${esc(date)}" data-target-kind="" data-target-id=""`):'';
-  const body=list.length
-    ?`<div class="coach-note-list">${list.map(n=>renderNoteItem(n,{canEdit:Boolean(canEditNote(n)),esc,dateLabel})).join('')}</div>`
-    :'<p class="card-sub">Chưa có nhận xét nào cho ngày này.</p>';
-  return card('Nhận xét HLV',dateLabel(date),body,tools,'coach-notes-card');
+  if(!list.length)return '';
+  const body=`<div class="coach-note-list">${list.map(n=>renderNoteItem(n,{canEdit:Boolean(canEditNote(n)),esc,dateLabel})).join('')}</div>`;
+  return card('Nhận xét HLV',dateLabel(date),body,'','coach-notes-card');
 }
 
 export function renderUpcomingNotesCard({notes,canEditNote=()=>false,esc,dateLabel,card}){

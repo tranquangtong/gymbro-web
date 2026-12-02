@@ -59,6 +59,9 @@ test('Calendar markup: Monday-first padding, disabled future days, status classe
   assert.equal((html.match(/class="cal-pad"/g)||[]).length,6,'Sunday 1 Nov sits in the 7th column');
   assert.match(html,/class="cal-day k-over selected p-hit" data-action="cal-day" data-date="2026-11-02"/);
   assert.match(html,/data-date="2026-11-06" disabled/);assert.match(html,/data-action="cal-next" aria-label="Tháng sau" disabled/);
+  const coach=renderCalendar({month:'2026-11',days,stats,insights:[],selected:'2026-11-06',current:'2026-11-05',allowFuture:true,...T});
+  assert.match(coach,/data-date="2026-11-06"\s+aria-pressed="true"/);
+  assert.doesNotMatch(coach,/data-action="cal-next" aria-label="Tháng sau" disabled/);
   assert.match(html,/<b class="full">2\.500<\/b><b class="short">2,5k<\/b>/);
   assert.match(renderCalendar({month:'2026-10',days:calendarMonth({},'2026-10',{current:'2026-11-05'}),stats:monthStats([]),insights:[],current:'2026-11-05'}),/Tháng này/);
   assert.match(renderDayHeadline(days[1],T),/2\.500<\/strong><span>\/ 2\.000 kcal · 125% · vượt/);

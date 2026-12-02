@@ -102,7 +102,7 @@ test('History keeps the latest search through navigation and preserves the input
       return null;
     },
     debounce,historyResultsBody:()=>state.search,schedulePersist(){},renderChrome(){},accessStage:()=> 'ready',boot:{mark(){}},
-    clearOwnProfileSkip(){},stopOnboardingDemo(){},
+    clearOwnProfileSkip(){},stopOnboardingDemo(){},syncNotesFab(){},applyPendingNoteHighlight(){},
     document:{body:{classList:{toggle(){}}}},
   };
   runInNewContext(section('function render({','function metric(')+section('let searchComposing=','const QUICK_INTENT=')+

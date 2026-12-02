@@ -5,6 +5,7 @@ import {walkingSettings,applyWalkingSettings,isWalking} from './core/walking.js'
 import {estimateWorkoutBatch,workoutWeight} from './core/workout-kcal.js';
 import {DASHBOARD_DAYS,macroProgress,energyDays,dashboardDay,chooseDashboardDate,renderMacroDials,renderEnergyChart,renderEnergyChartCompact,updateCompactChartSelection,renderWorkoutInsight,previousSessionIndex,focusEnergyChart,energyHero,renderEnergyHero} from './ui/dashboard.js';
 import {notesForDate,notesForTarget,upcomingNotes,renderDayNotesCard,renderUpcomingNotesCard,renderLogNotes,renderTrainerClientsCard,renderAdminUsersList,formatClientLoadProgress,renderClientLoadOverlay} from './ui/roles-ui.js';
+import {notesSeenKey,readNotesSeen,writeNotesSeen,isNoteUnread,countUnreadNotes,unreadNoteIds,latestNoteTimestamp,groupClientNotes,formatBadgeCount,renderNotesFabButton,renderTrainerNotesList,renderTrainerNotesPanel,renderClientNotesPanel} from './ui/notes-fab.js';
 import {isProfileSkipped,markProfileSkipped,clearProfileSkip,canChooseOwnRole,canSwitchOwnRoleInSettings,resolveOnboardingStep,defaultOnboardingRole,roleSwitchConfirmCopy,PROFILE_DEMO_STEPS,PAUSE_SVG,PLAY_SVG,createOnboardingDemoPlayer,renderRoleStep,renderProfileStep,renderProfileReminder,renderSettingsRoleCard} from './ui/onboarding.js';
 import {accessStage,SESSION_MS,sessionValid,verifySession,profileDetails,profileComplete,validatePersonalProfile,estimateEnergy,estimateMacroTargets,suggestMacroGoal,currentNutritionTargets} from './data/access.js';
 import {startupMode,saveMessage,rememberRepoMode,updateLocalPending,loadCurrentData,createLiveSync,transferLocalData} from './data/sync.js';
@@ -41,10 +42,10 @@ const $=s=>document.querySelector(s);
 const nav=[['dashboard','dashboard','Hôm nay'],['eat','food','Ăn uống'],['gym','gym','Tập luyện'],['history','history','Nhật ký'],['archive','history','Tư liệu'],['settings','settings','Thêm']];
 const STORE='gymbro.v1.preferences';
 let preferences={};try{preferences=JSON.parse(localStorage.getItem(STORE)||'{}');}catch{}
-const state={mode:startupMode(preferences),data:emptyData(),repo:null,connected:false,dashboardDate:null,date:today(),calWeek:null,historyFrom:shiftDate(today(),-6),historyTo:today(),historyType:'all',historyOpen:new Set(),historyTouched:new Set(),search:'',exercise:'',busy:false,connectionError:'',initialized:false,authRestoring:true,localPending:0,accountProfile:{},trainerClients:[],trainerClientsLoaded:false,trainerClientsLoading:false,viewingClient:null,openingOwner:null,adminLoaded:false,onboardingStep:null,onboardingRole:null};
+const state={mode:startupMode(preferences),data:emptyData(),repo:null,connected:false,dashboardDate:null,date:today(),calWeek:null,historySelectedDate:null,historyFrom:shiftDate(today(),-6),historyTo:today(),historyType:'all',historyOpen:new Set(),historyTouched:new Set(),search:'',exercise:'',busy:false,connectionError:'',initialized:false,authRestoring:true,localPending:0,accountProfile:{},trainerClients:[],trainerClientsLoaded:false,trainerClientsLoading:false,viewingClient:null,openingOwner:null,adminLoaded:false,onboardingStep:null,onboardingRole:null};
 const isReadOnly=()=>Boolean(state.repo?.readOnly);
 const isTrainer=()=>Boolean(state.repo?.isTrainer);
-const canWriteNotes=()=>Boolean(state.connected&&typeof state.repo?.saveNote==='function'&&((state.repo?.isTrainer&&state.repo?.readOnly)||(isAdmin(state.repo?.s.auth.currentUser)&&state.repo?.ownerUid!==state.repo?.uid)));
+const canWriteNotes=()=>Boolean(state.connected&&typeof state.repo?.saveNote==='function'&&state.repo.s.auth.currentUser?.uid===state.repo.uid&&((state.repo.isTrainer&&state.repo.readOnly)||(isAdmin(state.repo.s.auth.currentUser)&&state.repo.ownerUid!==state.repo.uid)));
 const canEditNote=note=>Boolean(canWriteNotes()&&note?.author_uid===state.repo?.uid);
 // Phones get a chart that fits the card; re-render when crossing the breakpoint (rotation, resize).
 const phoneChart=matchMedia('(max-width:620px)');phoneChart.addEventListener?.('change',()=>render());
@@ -58,6 +59,8 @@ function schedulePersist(){
   persistTimer=setTimeout(()=>{if(state.connected&&state.initialized&&state.repo===repo)writeSnapshot(localStorage,{uid:repo.uid,sessionExpiresAt:repo.s.sessionExpiresAt,data:state.data,user:accountUser()});},1500);
 }
 let expiryTimer=null;let toastTimer,editorContext=null,noteContext=null,localError='',authVersion=0,authWatch=null;let pendingImport=null;let adminUsers=[];let bannerHtml='';let onboardingDemoPlayer=null,onboardingRoleError='',skippedProfileUid=null;
+let notesFabOpen=false,notesFabDraft='',notesFabUnreadIds=new Set(),notesFabSeenMemory=new Map();
+let notesFabFocusFrame=0,noteJump=null,highlightTimer=0,highlightFrame=0;
 function toast(message,error=false){clearTimeout(toastTimer);$('#toast').className='toast'+(error?' error':'');$('#toast').textContent=message;toastTimer=setTimeout(()=>{$('#toast').textContent='';$('#toast').className='';},6500);}
 function clientLoadHost(){
   let el=$('#client-load-ui');
@@ -231,22 +234,25 @@ function render({resetChart=false}={}){
   renderChrome();const stage=accessStage(state);document.body.classList.toggle('access-locked',['restoring','loading','login','error'].includes(stage));
   const ownData=state.repo?.ownerUid===state.repo?.uid;
   if(stage==='ready'&&ownData)clearOwnProfileSkip();
-  if(stage==='login'){stopOnboardingDemo();$('#main').innerHTML=loginPage();return;}
-  if(stage==='restoring'||stage==='loading'||stage==='error'){stopOnboardingDemo();$('#main').innerHTML=`<section class="access-card"><h1>${stage==='error'?'Chưa kết nối được GymBro':stage==='restoring'?'Đang khôi phục đăng nhập…':'Đang tải dữ liệu '+backendName()+'…'}</h1><p>${state.connectionError?esc(state.connectionError):'Vui lòng chờ một chút.'}</p>${stage!=='restoring'?button('Kết nối lại','retry-connect','primary','cloud')+button('Đăng xuất','disconnect','','close'):''}</section>`;return;}
+  if(stage==='login'){stopOnboardingDemo();$('#main').innerHTML=loginPage();syncNotesFab();return;}
+  if(stage==='restoring'||stage==='loading'||stage==='error'){stopOnboardingDemo();$('#main').innerHTML=`<section class="access-card"><h1>${stage==='error'?'Chưa kết nối được GymBro':stage==='restoring'?'Đang khôi phục đăng nhập…':'Đang tải dữ liệu '+backendName()+'…'}</h1><p>${state.connectionError?esc(state.connectionError):'Vui lòng chờ một chút.'}</p>${stage!=='restoring'?button('Kết nối lại','retry-connect','primary','cloud')+button('Đăng xuất','disconnect','','close'):''}</section>`;syncNotesFab();return;}
   if(stage==='profile'&&ownData&&!profileSkipped()&&!['settings','admin'].includes(route())&&!isReadOnly()&&!active(state.data.CoachNotes||[]).length){
     const step=resolveOnboardingStep(state.repo,state.onboardingStep);
     $('#main').innerHTML=profileGate();
     if(step===2)startOnboardingDemo();else stopOnboardingDemo();
+    syncNotesFab();
     return;
   }
   stopOnboardingDemo();
   boot.mark(stage==='cached'?'cached':'ready');
   if(route()==='settings'&&state.connected&&isTrainer()&&typeof state.repo?.listClients==='function'&&!state.trainerClientsLoaded&&!state.trainerClientsLoading)void loadTrainerClients();
   if(route()==='admin'&&state.connected&&isAdmin(state.repo?.s.auth.currentUser)&&!state.adminLoaded)void loadAdminUsers();
-  if(route()==='history'&&$('#history-results')){renderHistoryResults();return;}
+  if(route()==='history'&&$('#history-results')){renderHistoryResults();syncNotesFab();return;}
   $('#main').innerHTML=({dashboard:dashboard,eat:eatPage,gym:gymPage,history:historyPage,archive:archivePage,settings:settingsPage,admin:adminPage})[route()]();
   if(chartFocusFrame)cancelAnimationFrame(chartFocusFrame);
   if($('.energy-chart-scroll'))chartFocusFrame=requestAnimationFrame(()=>{chartFocusFrame=0;focusEnergyChart(document,previousChart);});
+  syncNotesFab();
+  if(route()==='history')applyPendingNoteHighlight();
 }
 
 function metric(label,value,unit,note,ico,progress=null){return `<article class="metric"><div class="metric-header">${label}<span class="metric-icon">${icon(ico)}</span></div><div class="metric-value">${value}<small>${unit}</small></div>${progress!==null?`<div class="progress-track"><span style="width:${Math.max(0,Math.min(100,progress))}%"></span></div>`:''}<div class="metric-note">${note}</div></article>`;}
@@ -273,7 +279,7 @@ function dashboard(){
   const dateTools=`<div class="dashboard-date-controls"><button class="icon-button" data-action="dashboard-shift" data-days="-1" aria-label="Ngày trước, ${dateLabel(shiftDate(t,-1))}">${icon('left')}</button>${button('Hôm nay','dashboard-today','','calendar',`aria-pressed="${isToday}"`)}${button('Chọn ngày','dashboard-pick-date','','calendar','aria-controls="dashboard-date"')}<button class="icon-button" data-action="dashboard-shift" data-days="1" aria-label="Ngày sau${canGoNext?', '+dateLabel(shiftDate(t,1)):''}" ${canGoNext?'':'disabled'}>${icon('right')}</button><label id="dashboard-date-field" class="dashboard-date-field" hidden><span class="sr-only">Ngày muốn xem</span><input id="dashboard-date" type="date" value="${t}" ${writeNotes?'':`max="${today()}"`} aria-label="Ngày muốn xem"></label></div>`;
   const days=energyDays(state.data,t),chartOpts={currentDate:today(),target:num(p.kcal_target),proteinTarget:num(p.protein_target),selectedDate:state.chartDay};
   lastDashboardChart={days,currentDate:chartOpts.currentDate,target:chartOpts.target,proteinTarget:chartOpts.proteinTarget};
-  const dayNotesHtml=renderDayNotesCard({date:t,notes:notesForDate(state.data.CoachNotes,t),canWrite:writeNotes,canEditNote,esc,dateLabel,button,card});
+  const dayNotesHtml=renderDayNotesCard({date:t,notes:notesForDate(state.data.CoachNotes,t),canEditNote,esc,dateLabel,card});
   const upcomingHtml=renderUpcomingNotesCard({notes:upcomingNotes(state.data.CoachNotes,today()),canEditNote,esc,dateLabel,card});
   const profileReminderHtml=!ro&&state.connected&&state.initialized&&state.repo?.ownerUid===state.repo?.uid&&!profileComplete(state.accountProfile)?renderProfileReminder({button}):'';
   return heading('',isToday?'Hôm nay':'Ngày '+dateLabel(t),dateLabel(t,true),dateTools)+
@@ -292,16 +298,16 @@ function setLoad(r,s){return r.kind==='bodyweight'?'bodyweight'+(num(s.weight_kg
 function previousSession(r){const key=exerciseKey(r.exercise);return active(state.data.WebWorkouts).filter(x=>x.id!==r.id&&x.kind===r.kind&&x.date<r.date&&exerciseKey(x.exercise)===key).sort((a,b)=>b.date.localeCompare(a.date)||String(b.created_at).localeCompare(String(a.created_at)))[0]||null;}
 function workoutDetail(r,prevIndex=null){if(['rest','cardio'].includes(r.kind))return '';const sets=setsOf(r);const chips=sets.length?`<div class="set-chips">${sets.map((x,i)=>`<span class="set-chip"><span>Set ${i+1}</span><b>${esc(x.reps)}</b>${esc(setLoad(r,x))}</span>`).join('')}</div>`:'';const prev=prevIndex?prevIndex.get(r.kind+'|'+exerciseKey(r.exercise))||null:previousSession(r);return chips+(prev?`<p class="log-trend">Lần trước ${dateLabel(prev.date)}: ${esc(workoutDescription(prev))}</p>`:'');}
 function rowMenu(table,r,title,meal,skipped){const photos=r.photo_ids?.length||0,noteBtn=canWriteNotes()&&(meal||table==='WebWorkouts')?`<button type="button" data-action="note-open" data-target-kind="${table}" data-target-id="${esc(r.id)}" data-date="${esc(r.date)}">${icon('comment')}Nhận xét</button>`:'';return `<details class="row-menu"><summary aria-label="Tùy chọn cho ${esc(title)}">${icon('more')}</summary><div class="row-menu-list">${noteBtn}${meal&&!skipped?`<button type="button" data-quick="entry-photos" data-id="${esc(r.id)}">${icon('camera')}Ảnh món${photos?`<span class="has-photos-count">${photos}</span>`:''}</button>`:''}<button type="button" data-action="edit" data-table="${table}" data-id="${esc(r.id)}">${icon('edit')}Sửa</button><button type="button" class="danger" data-action="delete" data-table="${table}" data-id="${esc(r.id)}">${icon('trash')}Xóa</button></div></details>`;}
-function logRow(table,r,actions=true,{detail=false,grouped=false,prevIndex=null}={}){const meal=table==='WebMeals',profile=table==='WebProfile',skipped=String(r.skipped).toLowerCase()==='true',ro=isReadOnly(),writeNotes=canWriteNotes();const title=meal?(skipped?'Đã bỏ '+(MEALS[r.meal]||'bữa ăn').toLowerCase():r.food):profile?'Cân nặng':r.kind==='rest'?'Ngày nghỉ':r.exercise;const photos=r.photo_ids?.length||0;const subtitle=meal?`${grouped?'':MEALS[r.meal]||''}${r.portion?' · '+r.portion:''}${r.nutrition_source==='estimate'?' · Ước tính':r.nutrition_source==='label'&&/^(ChatGPT|AI):/.test(String(r.nutrition_notes||''))?' · Nhãn + ước tính':''}${photos?' · '+photos+' ảnh':''}`.replace(/^ · /,''):profile?dateLabel(r.date):workoutDescription(r);const value=meal?(skipped?'':num(r.kcal)!==null?fmt(r.kcal)+' kcal':'Chưa có kcal'):profile?fmt(r.weight_kg,1)+' kg':r.kind==='rest'?'':r.kind==='cardio'?fmt(r.duration_min)+' phút':setsOf(r).length+' set';const rowControl=!actions?'':ro?(writeNotes&&(meal||table==='WebWorkouts')?`<button type="button" class="icon-button log-note-btn" data-action="note-open" data-target-kind="${table}" data-target-id="${esc(r.id)}" data-date="${esc(r.date)}" aria-label="Nhận xét cho ${esc(title)}" title="Thêm nhận xét">${icon('comment')}</button>`:''):rowMenu(table,r,title,meal,skipped);const notesHtml=(meal||table==='WebWorkouts')?renderLogNotes({notes:notesForTarget(state.data.CoachNotes,table,r.id),canEditNote,esc,dateLabel}):'';const rowHtml=`<div class="log-row"><span class="log-icon ${meal?'food':''}">${icon(meal?'food':profile?'scale':r.kind==='rest'?'moon':'gym')}</span><div class="log-info"><strong>${esc(title)}</strong><small>${esc(subtitle)}</small>${!meal&&r.kcal_estimation_notes?`<small>${num(r.kcal_burned_est)!==null?fmt(r.kcal_burned_est)+' kcal gross · ước tính':''}</small>`:''}${detail&&table==='WebWorkouts'?workoutDetail(r,prevIndex):''}</div><span class="log-value">${value}</span>${rowControl}</div>`;return notesHtml?`<div class="log-entry">${rowHtml}${notesHtml}</div>`:rowHtml;}
+function logRow(table,r,actions=true,{detail=false,grouped=false,prevIndex=null}={}){const meal=table==='WebMeals',profile=table==='WebProfile',skipped=String(r.skipped).toLowerCase()==='true',ro=isReadOnly(),writeNotes=canWriteNotes();const title=meal?(skipped?'Đã bỏ '+(MEALS[r.meal]||'bữa ăn').toLowerCase():r.food):profile?'Cân nặng':r.kind==='rest'?'Ngày nghỉ':r.exercise;const photos=r.photo_ids?.length||0;const subtitle=meal?`${grouped?'':MEALS[r.meal]||''}${r.portion?' · '+r.portion:''}${r.nutrition_source==='estimate'?' · Ước tính':r.nutrition_source==='label'&&/^(ChatGPT|AI):/.test(String(r.nutrition_notes||''))?' · Nhãn + ước tính':''}${photos?' · '+photos+' ảnh':''}`.replace(/^ · /,''):profile?dateLabel(r.date):workoutDescription(r);const value=meal?(skipped?'':num(r.kcal)!==null?fmt(r.kcal)+' kcal':'Chưa có kcal'):profile?fmt(r.weight_kg,1)+' kg':r.kind==='rest'?'':r.kind==='cardio'?fmt(r.duration_min)+' phút':setsOf(r).length+' set';const rowControl=!actions?'':ro?(writeNotes&&(meal||table==='WebWorkouts')?`<button type="button" class="icon-button log-note-btn" data-action="note-open" data-target-kind="${table}" data-target-id="${esc(r.id)}" data-date="${esc(r.date)}" aria-label="Nhận xét cho ${esc(title)}" title="Thêm nhận xét">${icon('comment')}</button>`:''):rowMenu(table,r,title,meal,skipped);const notesHtml=(meal||table==='WebWorkouts')?renderLogNotes({notes:notesForTarget(state.data.CoachNotes,table,r.id),canEditNote,esc,dateLabel}):'';const rowAttr=`data-log-kind="${table}" data-log-id="${esc(r.id)}"`;const rowHtml=`<div class="log-row"${notesHtml?'':` ${rowAttr}`}><span class="log-icon ${meal?'food':''}">${icon(meal?'food':profile?'scale':r.kind==='rest'?'moon':'gym')}</span><div class="log-info"><strong>${esc(title)}</strong><small>${esc(subtitle)}</small>${!meal&&r.kcal_estimation_notes?`<small>${num(r.kcal_burned_est)!==null?fmt(r.kcal_burned_est)+' kcal gross · ước tính':''}</small>`:''}${detail&&table==='WebWorkouts'?workoutDetail(r,prevIndex):''}</div><span class="log-value">${value}</span>${rowControl}</div>`;return notesHtml?`<div class="log-entry" ${rowAttr}>${rowHtml}${notesHtml}</div>`:rowHtml;}
 function dateFilter(){return `<label>Ngày ghi nhận<input id="log-date" type="date" value="${state.date}" required></label>`;}
 function quickDate(){return `<div class="day-toolbar"><button class="icon-button" data-action="day-prev" aria-label="Ngày trước">‹</button>${dateFilter()}<button class="icon-button" data-action="day-next" aria-label="Ngày sau">›</button></div>`;}
-function eatPage(){const ro=isReadOnly(),writeNotes=canWriteNotes(),rows=filtered('WebMeals',state.date),n=nutrition(rows);return heading('','Ăn uống','Ghi nhanh món quen. Chụp ảnh cho bữa mới.',false)+`<div class="day-row">${quickDate()}${ro?'':floatingLogActions('eat')}</div>`+`<div class="day-summary"><strong>${n.knownKcal?fmt(n.kcal):'—'} <small>kcal</small></strong><span>P ${n.knownProtein?fmt(n.protein,1):'—'} · C ${macroValue(rows,'carbs')} · F ${macroValue(rows,'fat')} g</span><small>${n.knownKcal}/${n.count} món có kcal</small></div>${ro?'':`<div class="page-tools compact-tools"><button class="button" data-quick="estimate-meals">${icon('fire')}Ước tính bằng AI</button><button class="text-button" data-quick="estimate-help">Cách dùng</button><button class="text-button tools-end" data-quick="library">Thư viện món</button></div>`}<section class="diary-card">${Object.entries(MEALS).map(([key,label])=>`<div class="meal-group"><div class="meal-group-head"><h2>${label}</h2>${ro?'':`<button class="icon-button" data-action="meal-for" data-meal="${key}" aria-label="Thêm ${label.toLowerCase()}">${icon('plus')}</button>`}</div>${rows.filter(r=>r.meal===key).map(r=>logRow('WebMeals',r)).join('')||'<p class="empty-meal">Chưa ghi món nào</p>'}</div>`).join('')}</section>`+renderDayNotesCard({date:state.date,notes:notesForDate(state.data.CoachNotes,state.date),canWrite:writeNotes,canEditNote,esc,dateLabel,button,card});}
-function gymPage(){const ro=isReadOnly(),writeNotes=canWriteNotes(),rows=filtered('WebWorkouts',state.date),summary=workoutSummary(rows),known=rows.filter(r=>num(r.kcal_burned_est)!==null),prevIndex=rows.length?previousSessionIndex(state.data.WebWorkouts,state.date):null;return heading('','Tập luyện','Một dòng cho mỗi bài. Ghi cả buổi trong một lần.',false)+`<div class="day-row">${quickDate()}${ro?'':floatingLogActions('gym')}</div>`+`<div class="day-summary"><strong>${summary.sets} <small>set</small></strong><span>${rows.filter(r=>r.kind!=='rest').length} bài · ${summary.minutes>0?fmt(summary.minutes,1)+' phút':'chưa ghi thời lượng'}</span><small>${known.length?fmt(known.reduce((s,r)=>s+Number(r.kcal_burned_est),0))+' kcal gross ước tính':'— kcal tiêu hao'}</small></div>${ro?'':`<div class="page-tools compact-tools"><button class="button" data-quick="estimate-workouts">${icon('fire')}Tính / cập nhật kcal</button>${button('Lặp buổi trước','repeat','','copy')}${button('Ngày nghỉ','rest','','moon')}</div>`}`+card('Buổi tập','',rows.length?rows.map(r=>logRow('WebWorkouts',r,true,{detail:true,prevIndex})).join(''):'<p class="card-sub">Chưa có bài tập cho ngày này.</p>')+renderDayNotesCard({date:state.date,notes:notesForDate(state.data.CoachNotes,state.date),canWrite:writeNotes,canEditNote,esc,dateLabel,button,card});}
+function eatPage(){const ro=isReadOnly(),rows=filtered('WebMeals',state.date),n=nutrition(rows);return heading('','Ăn uống','Ghi nhanh món quen. Chụp ảnh cho bữa mới.',false)+`<div class="day-row">${quickDate()}${ro?'':floatingLogActions('eat')}</div>`+`<div class="day-summary"><strong>${n.knownKcal?fmt(n.kcal):'—'} <small>kcal</small></strong><span>P ${n.knownProtein?fmt(n.protein,1):'—'} · C ${macroValue(rows,'carbs')} · F ${macroValue(rows,'fat')} g</span><small>${n.knownKcal}/${n.count} món có kcal</small></div>${ro?'':`<div class="page-tools compact-tools"><button class="button" data-quick="estimate-meals">${icon('fire')}Ước tính bằng AI</button><button class="text-button" data-quick="estimate-help">Cách dùng</button><button class="text-button tools-end" data-quick="library">Thư viện món</button></div>`}<section class="diary-card">${Object.entries(MEALS).map(([key,label])=>`<div class="meal-group"><div class="meal-group-head"><h2>${label}</h2>${ro?'':`<button class="icon-button" data-action="meal-for" data-meal="${key}" aria-label="Thêm ${label.toLowerCase()}">${icon('plus')}</button>`}</div>${rows.filter(r=>r.meal===key).map(r=>logRow('WebMeals',r)).join('')||'<p class="empty-meal">Chưa ghi món nào</p>'}</div>`).join('')}</section>`+renderDayNotesCard({date:state.date,notes:notesForDate(state.data.CoachNotes,state.date),canEditNote,esc,dateLabel,card});}
+function gymPage(){const ro=isReadOnly(),rows=filtered('WebWorkouts',state.date),summary=workoutSummary(rows),known=rows.filter(r=>num(r.kcal_burned_est)!==null),prevIndex=rows.length?previousSessionIndex(state.data.WebWorkouts,state.date):null;return heading('','Tập luyện','Một dòng cho mỗi bài. Ghi cả buổi trong một lần.',false)+`<div class="day-row">${quickDate()}${ro?'':floatingLogActions('gym')}</div>`+`<div class="day-summary"><strong>${summary.sets} <small>set</small></strong><span>${rows.filter(r=>r.kind!=='rest').length} bài · ${summary.minutes>0?fmt(summary.minutes,1)+' phút':'chưa ghi thời lượng'}</span><small>${known.length?fmt(known.reduce((s,r)=>s+Number(r.kcal_burned_est),0))+' kcal gross ước tính':'— kcal tiêu hao'}</small></div>${ro?'':`<div class="page-tools compact-tools"><button class="button" data-quick="estimate-workouts">${icon('fire')}Tính / cập nhật kcal</button>${button('Lặp buổi trước','repeat','','copy')}${button('Ngày nghỉ','rest','','moon')}</div>`}`+card('Buổi tập','',rows.length?rows.map(r=>logRow('WebWorkouts',r,true,{detail:true,prevIndex})).join(''):'<p class="card-sub">Chưa có bài tập cho ngày này.</p>')+renderDayNotesCard({date:state.date,notes:notesForDate(state.data.CoachNotes,state.date),canEditNote,esc,dateLabel,card});}
 function renderCalDayPanel(cal,day,selected,targets){
   if(!day||!selected)return '';
-  const ro=isReadOnly(),writeNotes=canWriteNotes(),order=Object.keys(SCHEMAS).filter(t=>t!=='CoachNotes');
+  const ro=isReadOnly(),order=Object.keys(SCHEMAS).filter(t=>t!=='CoachNotes');
   const items=order.flatMap(table=>active(state.data[table]).filter(r=>r.date===selected).map(r=>({table,r}))).sort((a,b)=>order.indexOf(a.table)-order.indexOf(b.table)||String(a.r.created_at).localeCompare(String(b.r.created_at)));
-  const dayNotes=renderDayNotesCard({date:selected,notes:notesForDate(state.data.CoachNotes,selected),canWrite:writeNotes,canEditNote,esc,dateLabel,button,card});
+  const dayNotes=renderDayNotesCard({date:selected,notes:notesForDate(state.data.CoachNotes,selected),canEditNote,esc,dateLabel,card});
   return `<section class="card cal-day-panel" id="cal-day-panel"><div class="card-head"><div><h2>${dateLabel(selected,true)}</h2><p class="card-sub">${items.length} mục đã ghi</p></div>${ro?'':`<div class="page-tools compact-tools">${button('Ghi ăn uống','cal-log','','plus',`data-date="${selected}" data-target="eat"`)}${button('Ghi tập luyện','cal-log','','plus',`data-date="${selected}" data-target="gym"`)}</div>`}</div>${cal.renderDayHeadline(day,targets)}${items.length?dayLog(items):'<p class="card-sub">Chưa ghi gì cho ngày này.</p>'}${dayNotes?`<div class="cal-day-notes">${dayNotes}</div>`:''}</section>`;
 }
 function historyResultsBody(){
@@ -320,16 +326,19 @@ function historyResultsBody(){
     calendarLoader.load().then(()=>{if(!state.search)renderHistoryResults();}).catch(err=>toast(err.message,true));
     return '<section class="card cal-card" aria-busy="true"><p class="card-sub">Đang tải lịch…</p></section>';
   }
-  const now=today(),month=cal.validMonth(state.calMonth)&&state.calMonth<=cal.monthOf(now)?state.calMonth:cal.monthOf(now),t=currentNutritionTargets(state.data.WebProfile),targets={kcalTarget:num(t.kcal_target),proteinTarget:num(t.protein_target)};
-  const thisWeek=cal.weekKey(now),week=cal.validWeek(state.calWeek)&&state.calWeek<=thisWeek?state.calWeek:thisWeek;
+  const now=today(),curMonth=cal.monthOf(now),allowFuture=canWriteNotes();
+  const hasNoteOnCalDay=Boolean(state.calDay&&active(state.data.CoachNotes||[]).some(n=>n.date===state.calDay));
+  const month=cal.validMonth(state.calMonth)&&(state.calMonth<=curMonth||allowFuture||(hasNoteOnCalDay&&state.calDay.startsWith(state.calMonth+'-')))?state.calMonth:curMonth,t=currentNutritionTargets(state.data.WebProfile),targets={kcalTarget:num(t.kcal_target),proteinTarget:num(t.protein_target)};
+  const thisWeek=cal.weekKey(now),week=cal.validWeek(state.calWeek)&&(state.calWeek<=thisWeek||allowFuture||(hasNoteOnCalDay&&cal.weekKey(state.calDay)===state.calWeek))?state.calWeek:thisWeek;
   const weekDays=cal.calendarWeek(state.data,week,{current:now,profile:t});
   const days=cal.calendarMonth(state.data,month,{current:now,...targets}),stats=cal.monthStats(days),prevMonth=cal.shiftMonth(month,-1),prev=cal.monthStats(cal.calendarMonth(state.data,prevMonth,{current:now,...targets}));
   const insights=cal.monthInsights(stats,prev,{...targets,prevLabel:cal.monthLabel(prevMonth).replace(',','').toLowerCase()});
   const open=days.filter(d=>!d.future),has=d=>d.intake!==null||d.session||d.rest||d.protein!==null;
-  const selected=open.some(d=>d.date===state.calDay)?state.calDay:open.find(d=>d.today)?.date||[...open].reverse().find(has)?.date||open.at(-1)?.date||null;
+  const selected=(allowFuture||hasNoteOnCalDay?days:open).some(d=>d.date===state.calDay)?state.calDay:open.find(d=>d.today)?.date||[...open].reverse().find(has)?.date||open.at(-1)?.date||(allowFuture?days[0]?.date:null);
+  state.historySelectedDate=selected;
   const day=days.find(d=>d.date===selected);
   lastCalendar={cal,days,targets};
-  return `<section class="card week-card">${cal.renderWeek({key:week,days:weekDays,current:now,selected})}</section><section class="card cal-card">${cal.renderCalendar({month,days,stats,insights,selected,current:now,...targets})}</section>`+renderCalDayPanel(cal,day,selected,targets);
+  return `<section class="card week-card">${cal.renderWeek({key:week,days:weekDays,current:now,selected,allowFuture})}</section><section class="card cal-card">${cal.renderCalendar({month,days,stats,insights,selected,current:now,allowFuture,...targets})}</section>`+renderCalDayPanel(cal,day,selected,targets);
 }
 function historyPage(){
   const tools=`<div class="page-tools">${button('Xuất JSON','export','','download')}</div>`,search=`<label class="cal-search">Tìm trong nhật ký<input id="history-search" type="search" value="${esc(state.search)}" placeholder="Tên món, bài tập, ghi chú…"></label>`;
@@ -365,6 +374,10 @@ function expireSession(){
 function clearOwnerDialogs(){
   scheduleSaveDraft.cancel();
   editorContext=null;noteContext=null;pendingImport=null;
+  notesFabDraft='';notesFabUnreadIds.clear();clearNoteHighlight();
+  closeNotesFab({restoreFocus:false});
+  $('#notes-fab-root')?.remove();
+  state.historySelectedDate=state.calDay=state.calWeek=state.calMonth=null;
   for(const id of ['#editor','#note-dialog','#confirm-dialog']){const dialog=$(id);dialog?.close();if(dialog)dialog.innerHTML='';}
   quickInstance?.reset();
 }
@@ -503,8 +516,8 @@ function openNoteDialog({note=null,date=state.date||today(),target_kind='',targe
   const noteDate=isEdit?note.date:(date||today());
   const targetName=noteTargetLabel(kind,targetId);
   noteContext={repo:state.repo,note,target_kind:kind,target_id:targetId};
-  const dateField=kind
-    ?`<input type="hidden" name="date" value="${esc(noteDate)}"><p class="form-note">Mục: <strong>${esc(targetName)}</strong> · ${esc(dateLabel(noteDate))}</p>`
+  const dateField=kind||isEdit
+    ?`<input type="hidden" name="date" value="${esc(noteDate)}"><p class="form-note">${kind?`Mục: <strong>${esc(targetName)}</strong> · `:''}${esc(dateLabel(noteDate))}</p>`
     :field('Ngày nhận xét (có thể chọn ngày tương lai)','date','date',noteDate,'','required');
   d.innerHTML=`<div class="dialog-inner"><div class="dialog-header"><div><p class="eyebrow">NHẬN XÉT HLV</p><h2 id="note-dialog-title">${isEdit?'Sửa nhận xét':kind?'Nhận xét cho mục nhật ký':'Nhận xét theo ngày'}</h2></div><button type="button" class="close-button" data-action="note-cancel" aria-label="Đóng">${icon('close')}</button></div><form id="note-form"><div class="editor-fields">${dateField}<label class="field">Nội dung nhận xét<textarea name="text" rows="5" maxlength="2000" required placeholder="Góp ý bữa ăn, kỹ thuật tập hoặc lịch tập sắp tới…">${esc(isEdit?note.text:'')}</textarea></label></div><div class="form-error" id="note-error" role="alert"></div><div class="form-actions">${button('Hủy','note-cancel','','','type="button"')}<button class="button primary" type="submit">${icon('check')}${isEdit?'Cập nhật':'Lưu nhận xét'}</button></div></form></div>`;
   d.showModal();
@@ -546,6 +559,236 @@ function deleteCoachNote(id){
     await load();render();toast('Đã xóa nhận xét.');
   },true);
 }
+const TRAINER_FAB_ROUTES=new Set(['dashboard','eat','gym','history']);
+function notesFabMode(){
+  const stage=accessStage(state);
+  if(['login','restoring','loading','error'].includes(stage))return null;
+  if(state.repo&&state.repo.s.auth.currentUser?.uid!==state.repo.uid)return null;
+  const ownData=state.repo?.ownerUid===state.repo?.uid;
+  if(stage==='profile'&&ownData&&!profileSkipped()&&!['settings','admin'].includes(route())&&!isReadOnly()&&!active(state.data.CoachNotes||[]).length)return null;
+  if(canWriteNotes())return TRAINER_FAB_ROUTES.has(route())&&(route()!=='history'||$('#cal-day-panel'))?'trainer':null;
+  const currentUid=state.repo?.uid||state.cached?.uid||'';
+  if(!isReadOnly()&&(!state.repo||ownData)&&currentUid&&active(state.data.CoachNotes||[]).length>0)return 'client';
+  return null;
+}
+function selectedPageDate(){
+  const r=route();
+  if(r==='dashboard')return state.dashboardDate||today();
+  if(r==='eat'||r==='gym')return state.date||today();
+  if(r==='history')return state.historySelectedDate||state.calDay||today();
+  return state.date||today();
+}
+function getNotesSeen(currentUid){
+  const stored=readNotesSeen(localStorage,currentUid),memory=notesFabSeenMemory.get(currentUid)||'';
+  return stored&&isNoteUnread({updated_at:stored},{lastSeen:memory})?stored:memory;
+}
+function markNotesSeen(currentUid,lastSeen){
+  const ts=latestNoteTimestamp(state.data.CoachNotes,{currentUid,lastSeen});
+  if(currentUid&&ts&&ts!==lastSeen){
+    if(writeNotesSeen(localStorage,currentUid,ts))notesFabSeenMemory.delete(currentUid);
+    else notesFabSeenMemory.set(currentUid,ts);
+  }
+}
+function notesFabHost(){
+  let root=$('#notes-fab-root');
+  if(!root){
+    root=document.createElement('div');
+    root.id='notes-fab-root';
+    root.className='notes-fab-root';
+    root.hidden=true;
+    root.innerHTML='<div class="notes-fab-backdrop" data-action="notes-fab-close" aria-hidden="true"></div><section id="notes-fab-panel" class="notes-fab-panel" role="dialog" aria-modal="true" aria-labelledby="notes-fab-title" tabindex="-1"></section><div class="notes-fab-trigger"></div>';
+    document.body.append(root);
+  }
+  return root;
+}
+function syncNotesFab(){
+  const mode=notesFabMode();
+  const existing=$('#notes-fab-root');
+  if(!mode){
+    closeNotesFab({restoreFocus:false,update:false});
+    if(existing){existing.hidden=true;existing.classList.remove('is-open');delete existing.dataset.mode;}
+    return;
+  }
+  const root=notesFabHost();
+  root.hidden=false;
+  const trigger=root.querySelector('.notes-fab-trigger');
+  const panel=root.querySelector('#notes-fab-panel');
+  const currentUid=state.repo?.uid||state.cached?.uid||'';
+  let unread=0;
+  if(mode==='client'){
+    const lastSeen=getNotesSeen(currentUid);
+    if(notesFabOpen){
+      for(const id of unreadNoteIds(state.data.CoachNotes,{currentUid,lastSeen}))notesFabUnreadIds.add(id);
+      markNotesSeen(currentUid,lastSeen);
+    }else unread=countUnreadNotes(state.data.CoachNotes,{currentUid,lastSeen});
+  }
+  if(root.dataset.mode!==mode||!trigger.querySelector('#notes-fab-btn')){
+    trigger.innerHTML=renderNotesFabButton({mode,unreadCount:unread,open:notesFabOpen,icon,esc});
+    panel.innerHTML='';
+    delete panel.dataset.rendered;
+    root.dataset.mode=mode;
+  }else{
+    const btn=trigger.querySelector('#notes-fab-btn');
+    btn.setAttribute('aria-expanded',String(notesFabOpen));
+    const label=mode==='trainer'
+      ?'Nhận xét cho ngày đang chọn'
+      :unread>0
+        ?`Nhận xét từ huấn luyện viên (${unread} chưa đọc)`
+        :'Nhận xét từ huấn luyện viên';
+    btn.setAttribute('aria-label',label);
+    const badge=btn.querySelector('.notes-fab-badge');
+    if(badge){
+      const nextText=formatBadgeCount(unread);
+      if(badge.textContent!==nextText)badge.textContent=nextText;
+    }
+  }
+  panel.inert=!notesFabOpen;
+  trigger.inert=notesFabOpen;
+  if(!notesFabOpen)root.classList.remove('is-open');
+  if(!notesFabOpen)return;
+  if(mode==='trainer'){
+    const date=selectedPageDate();
+    const dayNotes=notesForDate(state.data.CoachNotes,date);
+    const form=panel.querySelector('#notes-fab-form');
+    if(form){
+      const titleEl=panel.querySelector('#notes-fab-title');
+      if(titleEl)titleEl.textContent=`Nhận xét cho ${dateLabel(date)}`;
+      form.dataset.date=date;
+      const listWrap=panel.querySelector('.notes-fab-trainer-list');
+      if(listWrap)updateNotesFabContent(listWrap,renderTrainerNotesList({notes:dayNotes,canEditNote,esc,dateLabel}));
+    }else{
+      panel.innerHTML=renderTrainerNotesPanel({date,notes:dayNotes,canEditNote,esc,dateLabel,icon,draft:notesFabDraft});
+    }
+  }else{
+    const groups=groupClientNotes(state.data.CoachNotes,today());
+    updateNotesFabContent(panel,renderClientNotesPanel({groups,data:state.data,unreadIds:notesFabUnreadIds,esc,dateLabel,icon}));
+  }
+  panel.style.setProperty('--notes-scale-x',56/Math.max(56,panel.offsetWidth));
+  panel.style.setProperty('--notes-scale-y',56/Math.max(56,panel.offsetHeight));
+  root.classList.add('is-open');
+}
+function updateNotesFabContent(container,html){
+  if(container.dataset.rendered===html)return;
+  const focused=container.contains(document.activeElement)?document.activeElement:null;
+  const scroll=container.querySelector('.notes-fab-body')?.scrollTop;
+  container.innerHTML=html;
+  container.dataset.rendered=html;
+  if(scroll)container.querySelector('.notes-fab-body').scrollTop=scroll;
+  if(focused){
+    const match=[...container.querySelectorAll('button')].find(el=>el.dataset.action===focused.dataset.action&&el.dataset.id===focused.dataset.id&&el.dataset.noteId===focused.dataset.noteId);
+    (match||$('#notes-fab-panel .notes-fab-close'))?.focus({preventScroll:true});
+  }
+}
+function openNotesFab(){
+  const mode=notesFabMode();
+  if(!mode)return;
+  closeAccount();
+  notesFabUnreadIds.clear();
+  notesFabOpen=true;
+  syncNotesFab();
+  notesFabFocusFrame=requestAnimationFrame(()=>{
+    notesFabFocusFrame=0;
+    $('#notes-fab-panel .notes-fab-close')?.focus({preventScroll:true});
+  });
+}
+function closeNotesFab({restoreFocus=true,update=true}={}){
+  if(!notesFabOpen)return;
+  cancelAnimationFrame(notesFabFocusFrame);notesFabFocusFrame=0;
+  notesFabOpen=false;
+  if(update)syncNotesFab();
+  resumeRetry.closed();
+  if(restoreFocus)$('#notes-fab-btn')?.focus({preventScroll:true});
+}
+async function submitNotesFab(e){
+  e.preventDefault();
+  if(state.busy)return;
+  const repo=state.repo;
+  if(!canWriteNotes()||!writable({profile:true,allowReadOnly:true}))return;
+  const f=e.target;
+  const errEl=f.querySelector('#notes-fab-error'),ta=f.elements.text;
+  if(errEl)errEl.textContent='';
+  const date=selectedPageDate(),text=(ta?.value||'').trim();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){if(errEl)errEl.textContent='Chọn ngày hợp lệ.';return;}
+  if(!text||text.length>2000){if(errEl)errEl.textContent='Nội dung nhận xét phải có từ 1 đến 2.000 ký tự.';return;}
+  state.busy=true;
+  f?.querySelectorAll('button,textarea').forEach(el=>el.disabled=true);
+  try{
+    await repo.saveNote({date,text,target_kind:'',target_id:''});
+    if(state.repo!==repo)return;
+    notesFabDraft='';
+    ta.value='';
+    try{await load();}catch{
+      if(state.repo===repo)toast('Đã lưu nhận xét. Chưa làm mới được danh sách.',true);
+      return;
+    }
+    if(state.repo===repo){render();toast('Đã lưu nhận xét.');}
+  }catch(err){
+    if(errEl)errEl.textContent=firebaseError(err);
+  }finally{
+    state.busy=false;
+    f.querySelectorAll('button,textarea').forEach(el=>el.disabled=false);
+  }
+}
+function clearNoteHighlight(){
+  noteJump=null;
+  clearTimeout(highlightTimer);cancelAnimationFrame(highlightFrame);
+  highlightTimer=highlightFrame=0;
+  $('.note-jump-highlight')?.classList.remove('note-jump-highlight');
+}
+function applyPendingNoteHighlight(){
+  if(!noteJump||route()!=='history'||state.historySelectedDate!==noteJump.date||highlightFrame)return;
+  const targetInfo=noteJump;
+  highlightFrame=requestAnimationFrame(()=>{
+    highlightFrame=0;
+    if(noteJump!==targetInfo||route()!=='history'||state.historySelectedDate!==targetInfo.date)return;
+    const panel=$('#cal-day-panel');
+    if(!panel)return;
+    let el=null;
+    if(targetInfo.targetKind&&targetInfo.targetId){
+      el=[...panel.querySelectorAll('[data-log-kind][data-log-id]')].find(n=>n.dataset.logKind===targetInfo.targetKind&&n.dataset.logId===targetInfo.targetId)||null;
+    }
+    if(!el&&targetInfo.noteId){
+      el=[...panel.querySelectorAll('[data-note-id]')].find(n=>n.dataset.noteId===targetInfo.noteId)||null;
+    }
+    if(!el&&targetInfo.fetched){
+      el=panel.querySelector('.coach-notes-card')||panel;
+    }
+    if(!el)return;
+    el.classList.add('note-jump-highlight');
+    if(!highlightTimer){
+      const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+      el.scrollIntoView({behavior:reduced?'auto':'smooth',block:'center'});
+      el.tabIndex=-1;
+      el.focus({preventScroll:true});
+      highlightTimer=setTimeout(clearNoteHighlight,2600);
+    }
+  });
+}
+async function jumpToClientNote({noteId='',date='',targetKind='',targetId=''}={}){
+  if(!notesFabOpen||notesFabMode()!=='client'||!/^\d{4}-\d{2}-\d{2}$/.test(date))return;
+  const repo=state.repo,cached=state.cached;
+  const cal=await calendarLoader.load();
+  if(state.repo!==repo||state.cached!==cached||!notesFabOpen||notesFabMode()!=='client'||!active(state.data.CoachNotes).some(n=>n.id===noteId))return;
+  closeNotesFab({restoreFocus:false});
+  clearNoteHighlight();
+  const jump=noteJump={noteId,date,targetKind,targetId,fetched:false};
+  state.search='';
+  const month=date.slice(0,7),week=cal.weekKey(date);
+  state.calDay=date;
+  state.calMonth=month;
+  if(week)state.calWeek=week;
+  if(!state.historyFrom||date<state.historyFrom)state.historyFrom=date;
+  if(!state.historyTo||date>state.historyTo)state.historyTo=date;
+  if(route()!=='history')location.hash='history';
+  else render();
+  applyPendingNoteHighlight();
+  ensureRange(cal.shiftMonth(month,-1)+'-01').then(()=>{
+    if(noteJump===jump){
+      jump.fetched=true;
+      applyPendingNoteHighlight();
+    }
+  });
+}
 async function refreshLocalPending(options){
   if(await updateLocalPending(state,localStorage,options)&&options?.defer)render();
 }
@@ -560,7 +803,7 @@ async function restoreFirebaseOnce(){
     authWatch=service.authSDK.onAuthStateChanged(service.auth,user=>{
       if(state.mode!=='firebase')return;
       if(!user){dropCache();resumeRetry.reset();state.retrySession=null;liveSync.stop();clearOwnerDialogs();stopOnboardingDemo();++authVersion;state.connected=false;state.initialized=false;state.repo=null;state.data=emptyData();state.accountProfile={};state.onboardingStep=null;state.onboardingRole=null;clearTimeout(expiryTimer);state.localPending=0;render();}
-      else if(state.repo?.uid!==user.uid){activateFirebase(service).catch(e=>{if(e.code==='auth/session-expired')expireSession();else{state.connectionError=e.message;render();toast(e.message,true);}});}
+      else if(state.repo?.uid!==user.uid){if(state.repo)clearOwnerDialogs();activateFirebase(service).catch(e=>{if(e.code==='auth/session-expired')expireSession();else{state.connectionError=e.message;render();toast(e.message,true);}});}
     });
     if(service.auth.currentUser&&state.mode==='firebase'&&state.repo?.uid!==service.auth.currentUser.uid)await activateFirebase(service);
     else{resumeRetry.reset();render();}
@@ -587,8 +830,8 @@ async function ensureRange(from){const repo=state.repo;if(!repo?.ensureRange)ret
 function ensureDashboardRange(){const t=state.dashboardDate||today();return ensureRange(shiftDate(t,1-DASHBOARD_DAYS));}
 async function exportData(){if(state.repo?.loadAll){const repo=state.repo,all=await repo.loadAll();if(state.repo===repo)state.data=all;}const data=Object.fromEntries(Object.keys(SCHEMAS).map(t=>[t,state.data[t].map(r=>cleanRecord(t,r))]));data.Archive=(state.data.Archive||[]).map(r=>cleanRecord('Archive',r));const blob=new Blob([JSON.stringify({app:'GymBro Web',version:2,mode:state.mode,exported_at:new Date().toISOString(),timezone:'Asia/Ho_Chi_Minh',data},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='gymbro-'+state.mode+'-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
-const READ_ONLY_SAFE_ACTIONS=new Set(['retry-connect','firebase-login','firebase-login-anyway','copy-link','disconnect','close-editor','cancel-confirm','chart-day','week-prev','week-next','week-today','cal-prev','cal-next','cal-today','cal-day','cal-log','account-view','account-settings','account-admin','account-refresh','dashboard-shift','dashboard-today','dashboard-pick-date','day-prev','day-next','view-workout-day','export','trainer-refresh-clients','trainer-open-client','exit-client-view','note-open','note-edit','note-delete','note-cancel','onboard-select-role','onboard-back-role','onboard-skip-profile','onboard-demo-step','onboard-demo-toggle','onboard-demo-replay']);
-async function action(el){const a=el.dataset.action;if(el.closest('.account-menu'))state.accountOpen=false;if(state.busy&&a!=='cancel-confirm')return;if(['local','demo'].includes(a))throw Error('Cần đăng nhập Firebase để sử dụng.');if(!READ_ONLY_SAFE_ACTIONS.has(a)){if(!writable({profile:['new-profile','estimate-energy','admin-refresh','admin-owner','onboard-confirm-role','settings-switch-role'].includes(a)||el.closest('#entry-form')&&editorContext?.table==='WebProfile'}))return;}
+const READ_ONLY_SAFE_ACTIONS=new Set(['retry-connect','firebase-login','firebase-login-anyway','copy-link','disconnect','close-editor','cancel-confirm','chart-day','week-prev','week-next','week-today','cal-prev','cal-next','cal-today','cal-day','cal-log','account-view','account-settings','account-admin','account-refresh','dashboard-shift','dashboard-today','dashboard-pick-date','day-prev','day-next','view-workout-day','export','trainer-refresh-clients','trainer-open-client','exit-client-view','note-open','note-edit','note-delete','note-cancel','notes-fab-toggle','notes-fab-close','notes-fab-jump','onboard-select-role','onboard-back-role','onboard-skip-profile','onboard-demo-step','onboard-demo-toggle','onboard-demo-replay']);
+async function action(el){const a=el.dataset.action;if(el.closest('.account-menu'))state.accountOpen=false;if(state.busy&&!['cancel-confirm','notes-fab-close'].includes(a))return;if(['local','demo'].includes(a))throw Error('Cần đăng nhập Firebase để sử dụng.');if(!READ_ONLY_SAFE_ACTIONS.has(a)){if(!writable({profile:['new-profile','estimate-energy','admin-refresh','admin-owner','onboard-confirm-role','settings-switch-role'].includes(a)||el.closest('#entry-form')&&editorContext?.table==='WebProfile'}))return;}
   if(a==='onboard-select-role'){
     state.onboardingRole=el.dataset.role==='trainer'?'trainer':'client';
     onboardingRoleError='';
@@ -648,6 +891,9 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
   if(a==='day-prev'||a==='day-next'){state.date=shiftDate(state.date,a==='day-prev'?-1:1);render();return ensureRange(state.date);}if(a==='new-meal'){if(route()==='dashboard'){state.date=state.dashboardDate||today();return (await getQuick()).open('meals',{date:state.date});}return (await getQuick()).open('meals');}if(a==='meal-for')return (await getQuick()).open('meals',{meal:el.dataset.meal});if(a==='food-preset')return (await getQuick()).open('meals',{text:el.dataset.food});if(a==='new-workout'){if(route()==='dashboard'){state.date=state.dashboardDate||today();return (await getQuick()).open('workouts',{date:state.date});}return (await getQuick()).open('workouts');}if(a==='new-profile')return openEditor('WebProfile',null,{date:today(),macroTargets:el.dataset.targets==='true'});if(a==='rest')return (await getQuick()).open('workouts',{text:'nghỉ',method:'text'});
   if(a==='close-editor')return closeEditor();if(a==='cancel-confirm'){if(!state.busy)$('#confirm-dialog').close();return;}
   if(a==='note-cancel')return closeNoteDialog();
+  if(a==='notes-fab-toggle')return notesFabOpen?closeNotesFab({restoreFocus:true}):openNotesFab();
+  if(a==='notes-fab-close')return closeNotesFab({restoreFocus:true});
+  if(a==='notes-fab-jump')return jumpToClientNote({noteId:el.dataset.noteId||'',date:el.dataset.date||'',targetKind:el.dataset.targetKind||'',targetId:el.dataset.targetId||''});
   if(a==='note-open')return openNoteDialog({date:el.dataset.date||state.date||today(),target_kind:el.dataset.targetKind||'',target_id:el.dataset.targetId||''});
   if(a==='note-edit'){const note=active(state.data.CoachNotes||[]).find(n=>n.id===el.dataset.id);if(!note||!canEditNote(note))return toast('Chỉ được sửa nhận xét do bạn viết.',true);return openNoteDialog({note});}
   if(a==='note-delete')return deleteCoachNote(el.dataset.id);
@@ -685,12 +931,26 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
   if(a==='account-view'||a==='account-settings'){closeAccount();if(route()==='settings')return render();location.hash='settings';return;}
   if(a==='account-admin'){closeAccount();location.hash='admin';return;}
   if(a==='account-refresh'){closeAccount();return refreshData();}
-  if(a==='week-prev'||a==='week-next'||a==='week-today'){const cal=await calendarLoader.load(),cur=cal.weekKey(today()),base=cal.validWeek(state.calWeek)?state.calWeek:cur,next=a==='week-today'?cur:cal.shiftWeek(base,a==='week-prev'?-1:1);state.calWeek=!next||next>cur?cur:next;render();return ensureRange(cal.weekMonday(state.calWeek));}
-  if(a==='cal-prev'||a==='cal-next'||a==='cal-today'){const cal=await calendarLoader.load(),cur=cal.monthOf(today()),base=cal.validMonth(state.calMonth)?state.calMonth:cur,next=a==='cal-today'?cur:cal.shiftMonth(base,a==='cal-prev'?-1:1);state.calMonth=next>cur?cur:next;state.calDay=null;render();return ensureRange(cal.shiftMonth(state.calMonth,-1)+'-01');}
+  if(a==='week-prev'||a==='week-next'||a==='week-today'){
+    const cal=await calendarLoader.load(),cur=cal.weekKey(today()),base=cal.validWeek(state.calWeek)?state.calWeek:cur,next=a==='week-today'?cur:cal.shiftWeek(base,a==='week-prev'?-1:1);
+    clearNoteHighlight();
+    state.calWeek=!next||(!canWriteNotes()&&next>cur)?cur:next;
+    const monday=cal.weekMonday(state.calWeek);
+    if(canWriteNotes()){
+      const selected=state.historySelectedDate;
+      const offset=selected&&cal.weekKey(selected)===base?(new Date(selected+'T12:00Z').getUTCDay()+6)%7:0;
+      state.calDay=a==='week-today'?today():shiftDate(monday,offset);
+      state.calMonth=cal.monthOf(state.calDay);
+    }
+    render();return ensureRange(monday);
+  }
+  if(a==='cal-prev'||a==='cal-next'||a==='cal-today'){const cal=await calendarLoader.load(),cur=cal.monthOf(today()),base=cal.validMonth(state.calMonth)?state.calMonth:cur,next=a==='cal-today'?cur:cal.shiftMonth(base,a==='cal-prev'?-1:1);clearNoteHighlight();state.calMonth=next>cur&&!canWriteNotes()?cur:next;state.calDay=null;render();return ensureRange(cal.shiftMonth(state.calMonth,-1)+'-01');}
   if(a==='cal-day'){
     const date=el.dataset.date,month=date?.slice(0,7),cal=lastCalendar?.cal;
-    if(el.disabled||!cal?.validMonth(month)||date>today())return;
+    if(el.disabled||!cal?.validMonth(month)||(date>today()&&!canWriteNotes()))return;
+    clearNoteHighlight();
     state.calDay=date;
+    state.historySelectedDate=date;
     state.calMonth=month;
     const day=lastCalendar.days.find(d=>d.date===date),panel=$('#cal-day-panel');
     if(day&&panel){
@@ -700,6 +960,7 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
         btn.setAttribute('aria-pressed',String(on));
       });
       panel.outerHTML=renderCalDayPanel(lastCalendar.cal,day,state.calDay,lastCalendar.targets);
+      syncNotesFab();
       $('#cal-day-panel')?.scrollIntoView({behavior:'smooth',block:'nearest'});return;
     }
     render();$('#cal-day-panel')?.scrollIntoView({behavior:'smooth',block:'nearest'});
@@ -774,7 +1035,11 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
 let searchComposing=false;
 function renderHistoryResults(){
   const results=$('#history-results');
-  if(route()==='history'&&results)results.innerHTML=historyResultsBody();
+  if(route()==='history'&&results){
+    results.innerHTML=historyResultsBody();
+    syncNotesFab();
+    applyPendingNoteHighlight();
+  }
 }
 const applyHistorySearch=debounce(renderHistoryResults,150);
 function setHistorySearch(value){state.search=value;applyHistorySearch();}
@@ -851,7 +1116,7 @@ document.addEventListener('keydown',e=>{
   }
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const m=document.querySelector('.row-menu[open]');if(m){m.open=false;m.querySelector('summary')?.focus();}}});
-document.addEventListener('submit',e=>{if(e.target.id==='entry-form')submitEntry(e);if(e.target.id==='note-form')submitNote(e);});
+document.addEventListener('submit',e=>{if(e.target.id==='entry-form')submitEntry(e);if(e.target.id==='note-form')submitNote(e);if(e.target.id==='notes-fab-form')submitNotesFab(e);});
 async function handleAdminChange(t){
   const repo=state.repo;
   if(state.busy||!state.connected||!isAdmin(repo?.s.auth.currentUser))return;
@@ -876,20 +1141,36 @@ async function handleAdminChange(t){
   }catch(err){if(state.repo===repo)toast(firebaseError(err),true);}
   finally{state.busy=false;if(state.repo===repo)render();}
 }
-document.addEventListener('change',e=>{const t=e.target;if(t.classList?.contains('admin-role-select')||t.classList?.contains('admin-trainer-select')){void handleAdminChange(t);return;}if(t.id==='dashboard-date'){try{state.dashboardDate=chooseDashboardDate(t.value,today(),{allowFuture:canWriteNotes()});render();ensureDashboardRange();}catch(e){toast(e.message,true);}return;}if(t.id==='migration-file'){selectImport(t.files[0]);return;}if(t.closest('#entry-form')){updateForm();saveDraft();return;}if(t.id==='log-date'){if(!t.value)return;state.date=t.value;render();return ensureRange(state.date);}if(t.id==='progress-exercise'){state.exercise=t.value;return render();}if(t.id==='cal-month'){calendarLoader.load().then(cal=>{if(cal.validMonth(t.value)&&t.value<=cal.monthOf(today())){state.calMonth=t.value;state.calDay=null;render();ensureRange(cal.shiftMonth(t.value,-1)+'-01');}}).catch(err=>toast(err.message,true));return;}});
+document.addEventListener('change',e=>{const t=e.target;if(t.classList?.contains('admin-role-select')||t.classList?.contains('admin-trainer-select')){void handleAdminChange(t);return;}if(t.id==='dashboard-date'){try{state.dashboardDate=chooseDashboardDate(t.value,today(),{allowFuture:canWriteNotes()});render();ensureDashboardRange();}catch(e){toast(e.message,true);}return;}if(t.id==='migration-file'){selectImport(t.files[0]);return;}if(t.closest('#entry-form')){updateForm();saveDraft();return;}if(t.id==='log-date'){if(!t.value)return;state.date=t.value;render();return ensureRange(state.date);}if(t.id==='progress-exercise'){state.exercise=t.value;return render();}if(t.id==='cal-month'){calendarLoader.load().then(cal=>{if(cal.validMonth(t.value)&&(canWriteNotes()||t.value<=cal.monthOf(today()))){clearNoteHighlight();state.calMonth=t.value;state.calDay=null;render();ensureRange(cal.shiftMonth(t.value,-1)+'-01');}}).catch(err=>toast(err.message,true));return;}});
 document.addEventListener('compositionstart',e=>{if(e.target.id==='history-search')searchComposing=true;});
 document.addEventListener('compositionend',e=>{if(e.target.id==='history-search'){searchComposing=false;setHistorySearch(e.target.value);}});
-document.addEventListener('input',e=>{if(e.target.closest('#entry-form')){if(e.target.name==='exercise')updateForm();scheduleSaveDraft();}if(e.target.id==='history-search'&&!searchComposing&&!e.isComposing)setHistorySearch(e.target.value);});
+document.addEventListener('input',e=>{if(e.target.closest('#entry-form')){if(e.target.name==='exercise')updateForm();scheduleSaveDraft();}if(e.target.id==='history-search'&&!searchComposing&&!e.isComposing)setHistorySearch(e.target.value);if(e.target.id==='notes-fab-text')notesFabDraft=e.target.value;});
 $('#editor').addEventListener('cancel',e=>{e.preventDefault();closeEditor();});$('#note-dialog')?.addEventListener('cancel',e=>{e.preventDefault();closeNoteDialog();});$('#confirm-dialog').addEventListener('cancel',e=>{if(state.busy)e.preventDefault();});
 async function refreshData(){if(state.busy)return;if(['cached','error'].includes(accessStage(state))){resumeFirebase();return;}if(!writable({profile:true,allowReadOnly:true}))return;if(state.mode==='firebase'&&!state.connected){location.hash='settings';return toast('Đăng nhập Google để làm mới dữ liệu.',true);}state.busy=true;try{await load({force:true});state.connectionError='';if(state.mode==='firebase'){state.initialized=true;liveSync.start(state.repo);await refreshLocalPending();}render();toast('Đã làm mới dữ liệu.');}catch(e){state.connectionError=e.message;render();toast(e.message,true);}finally{state.busy=false;}}
 // Account menu: toggle on the avatar, close on outside click or Escape.
 document.addEventListener('click',e=>{if(e.target.closest('#account-button')){state.accountOpen=!state.accountOpen;renderChrome();return;}if(state.accountOpen&&!e.target.closest('.account-menu'))closeAccount();});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&state.accountOpen){closeAccount();$('#account-button')?.focus();}});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&state.accountOpen){closeAccount();$('#account-button')?.focus();return;}
+  if(!notesFabOpen||document.querySelector('dialog[open]'))return;
+  if(e.key==='Escape'){e.preventDefault();closeNotesFab();return;}
+  if(e.key!=='Tab')return;
+  const panel=$('#notes-fab-panel');
+  const controls=[...panel.querySelectorAll('button:not(:disabled),textarea:not(:disabled)')];
+  const boundary=e.shiftKey?controls[0]:controls.at(-1);
+  if(!controls.includes(document.activeElement)||document.activeElement===boundary){
+    e.preventDefault();
+    (e.shiftKey?controls.at(-1):controls[0])?.focus();
+  }
+});
+for(const id of ['#note-dialog','#confirm-dialog'])$(id).addEventListener('close',()=>{
+  const panel=$('#notes-fab-panel');
+  if(notesFabOpen&&!document.querySelector('dialog[open]')&&!panel?.contains(document.activeElement))panel?.querySelector('.notes-fab-close')?.focus({preventScroll:true});
+});
 // A Google photo that fails to load falls back to the brand ring with no image.
 document.addEventListener('error',e=>{if(e.target.classList?.contains('avatar-img'))e.target.replaceWith(Object.assign(document.createElement('span'),{className:'avatar-initials',textContent:'•'}));},true);
-window.addEventListener('hashchange',()=>{searchComposing=false;applyHistorySearch.cancel();render();window.scrollTo({top:0});$('.shell').scrollTop=0;});
-window.addEventListener('storage',async e=>{if(state.mode!=='firebase'&&e.key===state.repo?.key){try{await load();render();}catch(e){toast(e.message,true);}}});
-const resumeRetry=createResumeRetry({run:()=>resumeFirebase(),visible:()=>document.visibilityState!=='hidden',blocked:()=>state.busy||['#editor','#note-dialog','#confirm-dialog','#quick-dialog'].some(id=>$(id)?.open)});
+window.addEventListener('hashchange',()=>{searchComposing=false;applyHistorySearch.cancel();if(route()!=='history')clearNoteHighlight();render();window.scrollTo({top:0});$('.shell').scrollTop=0;});
+window.addEventListener('storage',async e=>{if(e.key===notesSeenKey(state.repo?.uid||state.cached?.uid))syncNotesFab();if(state.mode!=='firebase'&&e.key===state.repo?.key){try{await load();render();}catch(e){toast(e.message,true);}}});
+const resumeRetry=createResumeRetry({run:()=>resumeFirebase(),visible:()=>document.visibilityState!=='hidden',blocked:()=>state.busy||notesFabOpen||['#editor','#note-dialog','#confirm-dialog','#quick-dialog'].some(id=>$(id)?.open)});
 const liveSync=createLiveSync({isCurrent:repo=>state.mode==='firebase'&&state.connected&&state.repo===repo,onRows:(table,rows)=>{state.data[table]=rows;if(table==='WebProfile'&&state.repo?.ownerUid===state.repo?.uid)state.accountProfile=latestProfile(rows);render();},onError:e=>{state.connectionError='Tự đồng bộ tạm dừng: '+e.message;if(e.code==='auth/session-expired')expireSession();else resumeRetry.failed();render();}});
 setRepo(state.mode);try{await load();}catch(e){localError=e.message;}
 {const snap=state.mode==='firebase'?readSnapshot(localStorage):null;if(snap){state.cached=snap;state.data=snap.data;state.accountProfile=latestProfile(snap.data.WebProfile);}}

@@ -19,7 +19,7 @@ import {runWhenIdle} from './idle.js';
 
 export const WINDOW_DAYS=120;
 export const POLL_MS=45000;
-const DATED=['WebMeals','WebWorkouts','CoachNotes'],ALL=['WebProfile','Archive'],TABLES=[...Object.keys(SCHEMAS),'Archive'];
+const DATED=['WebMeals','WebWorkouts'],ALL=['WebProfile','Archive','CoachNotes'],TABLES=[...Object.keys(SCHEMAS),'Archive'];
 const clone=v=>structuredClone(v);
 const strip=r=>{const c={...r};delete c._revision;delete c._originalUpdatedAt;return c;};
 const scheduledPhotoOwners=new Set();
@@ -109,7 +109,7 @@ export class CloudflareRepository{
     try{return clone(await task.promise);}
     finally{if(onProgress)task.listeners.delete(onProgress);}
   }
-  // Pages in dated logs and notes older than the loaded window.
+  // Pages in logs older than the loaded window. The notes inbox loads all dates.
   async ensureRange(from){
     if(!/^\d{4}-\d{2}-\d{2}$/.test(from||''))return null;
     if(!this._cache)await this.load();

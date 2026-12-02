@@ -18,15 +18,20 @@ test('loads a recent window, pages older dates on demand and never sends other o
   const recent = shiftDate(today(), -2), old = shiftDate(today(), -40);
   await repo.saveMany('WebMeals', [meal('new', recent), meal('old', old)]);
   await repo.saveMany('WebProfile', [{ id: 'p1', date: old, weight_kg: 80, kcal_target: 2000, created_at: 'c', updated_at: 'u', deleted: false }]);
+  const coach = await repoFor(e, { sub: 'admin', email: ADMIN }, 'user-a');
+  const oldNote = await coach.saveNote({ date: old, text: 'Nhận xét cũ' });
   const fresh = await repoFor(e, {}, null, { windowDays: 10 });
   const data = await fresh.load();
   assert.deepEqual(data.WebMeals.map(r => r.id), ['new'], 'window excludes old meals');
   assert.deepEqual(data.WebProfile.map(r => r.id), ['p1'], 'profile rows are always loaded');
+  assert.deepEqual(data.CoachNotes.map(r => r.id), [oldNote.id], 'inbox contains notes outside the recent window');
   const wider = await fresh.ensureRange(shiftDate(today(), -60));
   assert.deepEqual(wider.WebMeals.map(r => r.id).sort(), ['new', 'old']);
+  assert.deepEqual(wider.CoachNotes.map(r => r.id), [oldNote.id], 'loading older logs keeps the inbox intact');
   assert.equal(await fresh.ensureRange(shiftDate(today(), -50)), null, 'already covered → no request');
   const other = await repoFor(e, { sub: 'user-b', email: 'b@example.com' });
   assert.equal((await other.load()).WebMeals.length, 0);
+  assert.equal((await other.load()).CoachNotes.length, 0);
 });
 
 test('save keeps optimistic revisions, polling picks up writes from another device', async () => {

@@ -62,13 +62,17 @@ test('Client sees coach notes read-only with escaped text and no edit/delete/add
   assert.doesNotMatch(upcomingHtml,/data-action="note-(edit|delete)"/);
 });
 
-test('Trainer sees add button and edit/delete controls only on own notes',()=>{
+test('Trainer sees edit/delete controls only on own notes and no inline day add button',()=>{
   const own={id:'n1',date:'2026-12-01',text:'Own note',author_uid:'coach-1',author_name:'HLV A',target_kind:'WebWorkouts',target_id:'w1',deleted:false};
   const other={id:'n2',date:'2026-12-01',text:'Other note',author_uid:'admin-1',author_name:'Admin',target_kind:'WebWorkouts',target_id:'w1',deleted:false};
   const canEditNote=n=>n.author_uid==='coach-1';
 
-  const dayHtml=renderDayNotesCard({date:'2026-12-01',notes:[],canWrite:true,canEditNote,esc,dateLabel,button,card});
-  assert.match(dayHtml,/data-action="note-open"/);
+  assert.equal(renderDayNotesCard({date:'2026-12-01',notes:[],canWrite:true,canEditNote,esc,dateLabel,button,card}),'');
+  const dayHtml=renderDayNotesCard({date:'2026-12-01',notes:[own,other],canWrite:true,canEditNote,esc,dateLabel,button,card});
+  assert.doesNotMatch(dayHtml,/data-action="note-open"/);
+  assert.match(dayHtml,/data-note-id="n1"/);
+  assert.match(dayHtml,/data-action="note-edit" data-id="n1"/);
+  assert.doesNotMatch(dayHtml,/data-action="note-edit" data-id="n2"/);
 
   const logHtml=renderLogNotes({notes:[own,other],canEditNote,esc,dateLabel});
   assert.match(logHtml,/data-action="note-edit" data-id="n1"/);
