@@ -106,7 +106,9 @@ export async function handle(request, env, { fetchImpl = fetch, now = Date.now()
     if (path === '/v1/admin/unassign' && request.method === 'POST') {
       if (!user.admin) throw forbidden('Chỉ admin được hủy phân công huấn luyện viên.');
       const body = await readJson(request);
-      await unassignTrainer(db, checkedUid(body.client_uid));
+      const client = checkedUid(body.client_uid);
+      const trainer = body.trainer_uid === undefined ? undefined : checkedUid(body.trainer_uid);
+      await unassignTrainer(db, client, trainer);
       return json({ ok: true }, 200, headers);
     }
     if (path === '/v1/trainer/clients' && request.method === 'GET') {

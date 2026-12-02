@@ -1,11 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { env, call, token, otherKeys, fetchImpl, ADMIN, ORIGIN, NOW, T } from './worker-env.mjs';
 import { fingerprint } from '../src/core/reconcile.js';
 import { resetKeyCache } from '../worker/src/auth.js';
 import { handle } from '../worker/src/index.js';
 
 const meal = (id, date, extra = {}) => ({ id, date, meal: 'lunch', food: 'Phở bò', portion: '1 tô', kcal: 500, protein: 30, carbs: 60, fat: 15, nutrition_source: 'estimate', created_at: date + 'T05:00:00Z', updated_at: date + 'T05:00:00Z', deleted: false, ...extra });
+
+test('the multi-trainer migration preserves existing assignments and their timestamps', () => {
+  const db = new DatabaseSync(':memory:');
+  const migrate = file => db.exec(readFileSync(new URL('../worker/migrations/' + file, import.meta.url), 'utf8'));
+  try {
+    migrate('0001_init.sql');
+    migrate('0004_roles.sql');
+    const insert = "INSERT INTO trainer_clients (client_uid, trainer_uid, created_at) VALUES ('client', ?, ?)";
+    db.prepare(insert).run('coach', 123);
+    migrate('0005_multi_trainer.sql');
+    db.prepare(insert).run('otherCoach', 456);
+    const rows = db.prepare('SELECT trainer_uid, created_at FROM trainer_clients ORDER BY created_at').all();
+    assert.deepEqual(rows.map(row => [row.trainer_uid, row.created_at]), [['coach', 123], ['otherCoach', 456]]);
+    assert.throws(() => db.prepare(insert).run('coach', 789), /UNIQUE constraint failed/);
+  } finally {
+    db.close();
+  }
+});
 
 test('rejects missing, forged, foreign-project, expired and over-14-day tokens', async () => {
   const e = env();
@@ -154,16 +174,22 @@ test('directory roles default to client and only admins can manage trainer assig
     assertForbidden(await run(actor, 'GET', 'admin/users'));
     for (const route of ['users', 'role', 'assign', 'unassign']) assertForbidden(await run(actor, 'POST', 'admin/' + route, {}));
   }
+  assert.equal((await run('admin', 'POST', 'admin/unassign', { client_uid: 'client', trainer_uid: null })).status, 400);
+  assert.equal((await clients()).body.clients.length, 1);
   assert.equal((await run('admin', 'POST', 'admin/unassign', { client_uid: 'client' })).status, 200);
   assert.deepEqual((await clients()).body.clients, []);
   assert.equal((await assign('client', 'coach')).status, 200);
+  assert.equal((await role('otherCoach', 'trainer')).status, 200);
+  assert.equal((await assign('client', 'otherCoach')).status, 200);
   assert.equal((await role('client', 'trainer')).status, 200);
   assert.deepEqual((await clients()).body.clients, [], 'promotion clears the assignment as client');
+  assert.deepEqual((await run('otherCoach', 'GET', 'trainer/clients')).body.clients, []);
   assert.equal((await assign('otherClient', 'coach')).status, 200);
+  assert.equal((await assign('otherClient', 'otherCoach')).status, 200);
   assert.equal((await role('coach', 'client')).status, 200);
   assert.equal((await run('coach', 'POST', 'me')).body.role, 'client');
   assertForbidden(await clients());
-  assert.equal((await run('admin', 'GET', 'admin/users')).body.users.find(u => u.uid === 'otherClient').trainer_uid, '');
+  assert.deepEqual((await run('admin', 'GET', 'admin/users')).body.users.find(u => u.uid === 'otherClient').trainer_uids, ['otherCoach']);
   assert.equal((await role('coach', 'trainer')).status, 200);
   assert.deepEqual((await clients()).body.clients, [], 'old assignments do not come back after re-promotion');
 });
@@ -225,7 +251,7 @@ test('trainers can read assigned client logs and photos; ordinary writes stay on
   assert.equal((await run('coach', 'POST', 'photos', { photo })).status, 200);
   await role('otherCoach', 'trainer');
   assert.equal((await assign('client', 'otherCoach')).status, 200);
-  assertForbidden(await run('coach', 'GET', 'records?kind=WebMeals&owner=client'));
+  assert.equal((await run('coach', 'GET', 'records?kind=WebMeals&owner=client')).status, 200);
   assert.equal((await run('otherCoach', 'GET', 'records?kind=WebMeals&owner=client')).status, 200);
 });
 
@@ -271,6 +297,7 @@ test('coach note writes stamp and preserve authors, enforce revisions and sync t
   await assign('client', 'otherCoach');
   assertForbidden(await write('otherCoach', [{ record: { ...draft, id: 'new' } }, { record: { ...draft, author_uid: 'coach', deleted: true } }]));
   assert.deepEqual((await run('client', 'GET', 'records?kind=CoachNotes')).body.rows, edited.body.rows, 'rejected batches leave all notes intact');
+  assert.equal((await run('admin', 'POST', 'admin/unassign', { client_uid: 'client', trainer_uid: 'coach' })).status, 200);
   assertForbidden(await write('coach', [{ record: draft }]));
   const adminEdit = await write('admin', [{ record: { ...draft, text: 'Đã cập nhật', deleted: true } }]);
   assert.equal(adminEdit.status, 200);

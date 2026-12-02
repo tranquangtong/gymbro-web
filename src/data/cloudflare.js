@@ -85,7 +85,7 @@ export class CloudflareRepository{
   async listUsers(){return (await this.api('/v1/admin/users')).users;}
   async setRole(uid,role){return this.api('/v1/admin/role',{method:'POST',body:{uid,role}});}
   async assignTrainer(client_uid,trainer_uid){return this.api('/v1/admin/assign',{method:'POST',body:{client_uid,trainer_uid}});}
-  async unassignTrainer(client_uid){return this.api('/v1/admin/unassign',{method:'POST',body:{client_uid}});}
+  async unassignTrainer(client_uid,trainer_uid){return this.api('/v1/admin/unassign',{method:'POST',body:{client_uid,trainer_uid}});}
   async listClients(){return (await this.api('/v1/trainer/clients')).clients;}
   async load({force=false,onProgress}={}){
     this.check();
