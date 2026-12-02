@@ -1,5 +1,4 @@
 import {active,MEALS} from '../core/core.js';
-import {renderNoteItem} from './roles-ui.js';
 
 export const NOTES_SEEN_PREFIX='gymbro.v2.notesSeen.';
 
@@ -158,41 +157,40 @@ export function shouldSubmitOnEnter(e,{enterToSend=false,composing=false}={}){
   return e.key==='Enter'&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey;
 }
 
-export function renderTrainerNotesList({notes=[],canEditNote=()=>false,esc,dateLabel}){
-  if(!notes.length)return '<p class="notes-fab-empty">Chưa có nhận xét nào cho ngày này.</p>';
-  return `<div class="coach-note-list">${notes.map(n=>renderNoteItem(n,{canEdit:Boolean(canEditNote(n)),esc,dateLabel,showDate:false})).join('')}</div>`;
-}
-
-function renderTrainerHistoryRow(note,{selectedDate='',data={},esc,dateLabel}){
+function renderTrainerHistoryRow(note,{selectedDate='',data={},canEdit=false,esc,dateLabel}){
   const isCurrent=Boolean(selectedDate&&note.date===selectedDate);
   const dateText=note.date?esc(dateLabel(note.date)):'';
   const target=noteTargetLabel(note,data);
   const currentTag=isCurrent?'<span class="notes-history-current">Đang chọn</span>':'';
-  return `<button type="button" class="notes-history-item${isCurrent?' is-current':''}"${isCurrent?' aria-current="true"':''} data-action="notes-fab-jump" data-note-id="${esc(note.id||'')}" data-date="${esc(note.date||'')}" data-target-kind="${esc(note.target_kind||'')}" data-target-id="${esc(note.target_id||'')}">`
+  const actions=canEdit
+    ?`<div class="notes-history-actions"><button type="button" class="text-button notes-history-action" data-action="note-edit" data-id="${esc(note.id||'')}">Sửa</button><button type="button" class="text-button notes-history-action danger" data-action="note-delete" data-id="${esc(note.id||'')}">Xóa</button></div>`
+    :'';
+  return `<div class="notes-history-item${isCurrent?' is-current':''}">`
+    +`<button type="button" class="notes-history-jump"${isCurrent?' aria-current="true"':''} data-action="notes-fab-jump" data-note-id="${esc(note.id||'')}" data-date="${esc(note.date||'')}" data-target-kind="${esc(note.target_kind||'')}" data-target-id="${esc(note.target_id||'')}">`
     +`<span class="notes-history-meta"><span class="notes-history-date">${dateText}</span>${currentTag}</span>`
     +(target?`<span class="notes-history-target">${esc(target)}</span>`:'')
     +`<span class="notes-history-text">${esc(note.text)}</span>`
-    +`</button>`;
+    +`</button>`
+    +actions
+    +`</div>`;
 }
 
-export function renderTrainerNotesHistory({allNotes=[],selectedDate='',data={},esc,dateLabel}){
+export function renderTrainerNotesHistory({allNotes=[],selectedDate='',data={},canEditNote=()=>false,esc,dateLabel}){
   const list=trainerHistoryNotes(allNotes);
   const body=list.length
-    ?`<div class="notes-history-list">${list.map(n=>renderTrainerHistoryRow(n,{selectedDate,data,esc,dateLabel})).join('')}</div>`
+    ?`<div class="notes-history-list">${list.map(n=>renderTrainerHistoryRow(n,{selectedDate,data,canEdit:Boolean(canEditNote(n)),esc,dateLabel})).join('')}</div>`
     :'<p class="notes-fab-empty">Chưa có nhận xét nào.</p>';
   return `<section class="notes-fab-history" aria-label="Lịch sử nhận xét"><h3 class="notes-fab-history-title">Lịch sử nhận xét</h3>${body}</section>`;
 }
 
-export function renderTrainerNotesPanel({date,notes=[],allNotes=[],data={},canEditNote=()=>false,esc,dateLabel,icon,draft='',enterToSend=false}){
+export function renderTrainerNotesPanel({date,allNotes=[],data={},canEditNote=()=>false,esc,dateLabel,icon,draft='',enterToSend=false}){
   const title=`Nhận xét cho ${dateLabel(date)}`;
-  const listHtml=renderTrainerNotesList({notes,canEditNote,esc,dateLabel});
-  const historyHtml=renderTrainerNotesHistory({allNotes,selectedDate:date,data,esc,dateLabel});
+  const historyHtml=renderTrainerNotesHistory({allNotes,selectedDate:date,data,canEditNote,esc,dateLabel});
   const hint=trainerComposerHint(enterToSend);
   return `<div class="notes-fab-panel-inner">`
     +`<header class="notes-fab-head"><div class="notes-fab-head-text"><p class="eyebrow">NHẬN XÉT HLV</p><h2 id="notes-fab-title">${esc(title)}</h2></div><button type="button" class="close-button notes-fab-close" data-action="notes-fab-close" aria-label="Đóng">${icon('close')}</button></header>`
-    +`<div class="notes-fab-body"><div class="notes-fab-trainer-list">${listHtml}</div>`
+    +`<div class="notes-fab-body notes-fab-trainer-body"><div class="notes-fab-trainer-history">${historyHtml}</div></div>`
     +`<form id="notes-fab-form" class="notes-fab-form" data-date="${esc(date)}"><label class="field notes-fab-field"><span class="sr-only">Nội dung nhận xét</span><textarea id="notes-fab-text" name="text" rows="3" maxlength="2000" required placeholder="Viết nhận xét cho ngày này…">${esc(draft)}</textarea></label><p class="notes-fab-hint">${esc(hint)}</p><div class="form-error" id="notes-fab-error" role="alert"></div><div class="notes-fab-actions"><button type="submit" class="button primary notes-fab-submit">Gửi</button></div></form>`
-    +`<div class="notes-fab-trainer-history">${historyHtml}</div></div>`
     +`</div>`;
 }
 

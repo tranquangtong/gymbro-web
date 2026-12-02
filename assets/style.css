@@ -1634,6 +1634,7 @@ body:has(dialog[open]) .notes-fab-btn{opacity:0;visibility:hidden;pointer-events
 .notes-fab-badge{position:absolute;top:-4px;right:-4px;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--notes-badge);color:#ffffff;font-size:12px;font-weight:700;line-height:22px;text-align:center;box-shadow:0 2px 6px #00000033;font-variant-numeric:tabular-nums}
 .notes-fab-badge:empty{display:none}
 .notes-fab-panel{position:fixed;left:var(--notes-panel-left);bottom:var(--notes-panel-bottom);width:380px;max-width:calc(100vw - 48px);max-height:min(calc(100dvh - 48px),max(560px,calc(100dvh - 280px)));display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--line);border-radius:50%;background:var(--note-fab);color:var(--ink);box-shadow:var(--shadow);transform-origin:bottom left;transform:translate(calc(var(--notes-left) - var(--notes-panel-left)),calc(var(--notes-panel-bottom) - var(--notes-bottom))) scale(var(--notes-scale-x,.14),var(--notes-scale-y,.14));opacity:0;visibility:hidden;pointer-events:none}
+.notes-fab-root[data-mode="trainer"] .notes-fab-panel{height:min(calc(100dvh - 48px),max(560px,calc(100dvh - 280px)))}
 .notes-fab-root.is-open .notes-fab-panel{transform:none;border-radius:20px;background:var(--surface);opacity:1;visibility:visible;pointer-events:auto}
 .notes-fab-panel:focus{outline:none}
 .notes-fab-panel-inner{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;max-height:inherit;opacity:0}
@@ -1644,22 +1645,27 @@ body:has(dialog[open]) .notes-fab-btn{opacity:0;visibility:hidden;pointer-events
 .notes-fab-head h2{margin:0;font-family:var(--font-display);font-size:26px;font-weight:700;line-height:1.15;overflow-wrap:anywhere}
 .notes-fab-close{flex-shrink:0}
 .notes-fab-body{padding:14px 16px 16px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;flex:1 1 auto;gap:14px;min-height:0}
-.notes-fab-trainer-list{flex-shrink:0;max-height:160px;overflow-y:auto;overscroll-behavior:contain}
+.notes-fab-body.notes-fab-trainer-body{overflow:hidden;padding:12px 16px}
 .notes-fab-empty{margin:0;font-size:14px;color:var(--muted)}
-.notes-fab-form{display:flex;flex-direction:column;flex-shrink:0;gap:8px;padding-top:10px;border-top:1px solid var(--line)}
+.notes-fab-form{display:flex;flex-direction:column;flex-shrink:0;gap:8px;padding:12px 16px 14px;border-top:1px solid var(--line)}
 .notes-fab-field{margin:0}
 .notes-fab-field textarea{width:100%;min-height:84px;resize:vertical}
 .notes-fab-hint{margin:0;font-size:12px;line-height:1.4;color:var(--muted)}
 .notes-fab-actions{display:flex;justify-content:flex-end;gap:8px}
 .notes-fab-submit{min-width:96px}
 .notes-fab-trainer-history{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
-.notes-fab-history{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;gap:8px;padding-top:12px;border-top:1px solid var(--line)}
+.notes-fab-history{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;gap:8px}
 .notes-fab-history-title{margin:0;flex-shrink:0;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .notes-history-list{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;gap:8px;overflow-y:auto;overscroll-behavior:contain;padding-right:2px}
-.notes-history-item{display:flex;flex-direction:column;align-items:stretch;gap:3px;width:100%;padding:10px 12px;border:1px solid var(--line);border-left:3px solid var(--note-fab-border);border-radius:12px;background:var(--bg);color:var(--ink);text-align:left;cursor:pointer;min-width:0}
+.notes-history-item{display:flex;flex-direction:column;flex-shrink:0;border:1px solid var(--line);border-left:3px solid var(--note-fab-border);border-radius:12px;background:var(--bg);color:var(--ink);min-width:0}
 .notes-history-item:hover{border-color:var(--line-strong);background:var(--surface-2)}
-.notes-history-item:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .notes-history-item.is-current{background:var(--note-fab-tint);border-color:var(--note-fab-border);border-left-color:var(--accent)}
+.notes-history-jump{display:flex;flex-direction:column;align-items:stretch;gap:3px;width:100%;padding:10px 12px;border:0;border-radius:11px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;min-width:0}
+.notes-history-item:has(.notes-history-actions) .notes-history-jump{padding-bottom:4px}
+.notes-history-jump:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.notes-history-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:0 10px 4px}
+.notes-history-action{min-height:32px;padding:2px 6px;font-size:12.5px}
+.notes-history-action.danger{color:var(--danger)}
 .notes-history-meta{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px}
 .notes-history-date{font-weight:600;color:var(--ink)}
 .notes-history-current{padding:1px 7px;border-radius:999px;background:var(--accent);color:#ffffff;font-size:11px;font-weight:600;line-height:1.5}
@@ -1682,9 +1688,10 @@ body:has(dialog[open]) .notes-fab-btn{opacity:0;visibility:hidden;pointer-events
   .notes-fab-root{--notes-left:calc(16px + env(safe-area-inset-left));--notes-bottom:calc(84px + env(safe-area-inset-bottom));--notes-panel-left:calc(10px + env(safe-area-inset-left));--notes-panel-bottom:calc(12px + env(safe-area-inset-bottom))}
   body:has(.floating-log-actions) .notes-fab-root{--notes-bottom:calc(152px + env(safe-area-inset-bottom))}
   .notes-fab-panel{right:calc(10px + env(safe-area-inset-right));width:auto;max-width:none;max-height:min(78dvh,calc(var(--dialog-viewport,100dvh) - env(safe-area-inset-top) - 24px))}
+  .notes-fab-root[data-mode="trainer"] .notes-fab-panel{height:min(78dvh,calc(var(--dialog-viewport,100dvh) - env(safe-area-inset-top) - 24px))}
   .notes-fab-body{padding-bottom:calc(16px + env(safe-area-inset-bottom))}
-  .notes-fab-trainer-list{max-height:none;overflow-y:visible}
-  .notes-history-list{max-height:220px}
+  .notes-fab-body.notes-fab-trainer-body{padding-bottom:12px}
+  .notes-fab-form{padding-bottom:calc(14px + env(safe-area-inset-bottom))}
 }
 @media (prefers-reduced-motion:no-preference){
   .notes-fab-backdrop{transition:opacity .22s ease,visibility .22s ease}
