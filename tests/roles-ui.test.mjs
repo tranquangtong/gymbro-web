@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {dateLabel} from '../src/core/core.js';
 import {chooseDashboardDate,energyHero,renderEnergyHero} from '../src/ui/dashboard.js';
 import {firebaseSettings} from '../src/ui/firebase-ui.js';
@@ -131,4 +132,15 @@ test('firebaseSettings hides edit/import controls in readOnly mode and renders t
   assert.doesNotMatch(html,/data-action="new-profile"/);
   assert.doesNotMatch(html,/id="migration-file"/);
   assert.doesNotMatch(html,/data-action="upload-local"/);
+});
+
+test('trainer-open-client handler sets 30-day history range and navigates to history',()=>{
+  const appSource=readFileSync(new URL('../src/app.js',import.meta.url),'utf8');
+  const match=appSource.match(/if\(a==='trainer-open-client'\)\{[\s\S]*?\r?\n  \}/);
+  assert.ok(match,'trainer-open-client handler should exist in src/app.js');
+  const block=match[0];
+  assert.match(block,/state\.historyFrom=shiftDate\(today\(\),-29\)/);
+  assert.match(block,/state\.historyTo=today\(\)/);
+  assert.match(block,/location\.hash='history'/);
+  assert.doesNotMatch(block,/location\.hash='dashboard'/);
 });
