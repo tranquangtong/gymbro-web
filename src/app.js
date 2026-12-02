@@ -5,7 +5,7 @@ import {walkingSettings,applyWalkingSettings,isWalking} from './core/walking.js'
 import {estimateWorkoutBatch,workoutWeight} from './core/workout-kcal.js';
 import {DASHBOARD_DAYS,macroProgress,energyDays,dashboardDay,chooseDashboardDate,renderMacroDials,renderEnergyChart,renderEnergyChartCompact,updateCompactChartSelection,renderWorkoutInsight,previousSessionIndex,focusEnergyChart,energyHero,renderEnergyHero} from './ui/dashboard.js';
 import {notesForDate,notesForTarget,upcomingNotes,renderDayNotesCard,renderUpcomingNotesCard,renderLogNotes,renderTrainerClientsCard,renderAdminUsersList,formatClientLoadProgress,renderClientLoadOverlay} from './ui/roles-ui.js';
-import {notesSeenKey,readNotesSeen,writeNotesSeen,isNoteUnread,countUnreadNotes,unreadNoteIds,latestNoteTimestamp,groupClientNotes,formatBadgeCount,canEnterToSend,trainerComposerHint,shouldSubmitOnEnter,renderNotesFabButton,renderTrainerNotesList,renderTrainerNotesHistory,renderTrainerNotesPanel,renderClientNotesPanel} from './ui/notes-fab.js';
+import {notesSeenKey,readNotesSeen,writeNotesSeen,isNoteUnread,countUnreadNotes,unreadNoteIds,latestNoteTimestamp,groupClientNotes,formatBadgeCount,canEnterToSend,trainerComposerHint,shouldSubmitOnEnter,renderNotesFabButton,renderTrainerNotesHistory,renderTrainerNotesPanel,renderClientNotesPanel} from './ui/notes-fab.js';
 import {isProfileSkipped,markProfileSkipped,clearProfileSkip,canChooseOwnRole,canSwitchOwnRoleInSettings,resolveOnboardingStep,defaultOnboardingRole,roleSwitchConfirmCopy,PROFILE_DEMO_STEPS,PAUSE_SVG,PLAY_SVG,createOnboardingDemoPlayer,renderRoleStep,renderProfileStep,renderProfileReminder,renderSettingsRoleCard} from './ui/onboarding.js';
 import {accessStage,SESSION_MS,sessionValid,verifySession,profileDetails,profileComplete,validatePersonalProfile,estimateEnergy,estimateMacroTargets,suggestMacroGoal,currentNutritionTargets} from './data/access.js';
 import {startupMode,saveMessage,rememberRepoMode,updateLocalPending,loadCurrentData,createLiveSync,transferLocalData} from './data/sync.js';
@@ -747,7 +747,6 @@ function syncNotesFab(){
   if(!notesFabOpen)return;
   if(mode==='trainer'){
     const date=selectedPageDate();
-    const dayNotes=notesForDate(state.data.CoachNotes,date);
     const enterToSend=canEnterToSend(window);
     const form=panel.querySelector('#notes-fab-form');
     if(form){
@@ -756,12 +755,10 @@ function syncNotesFab(){
       form.dataset.date=date;
       const hintEl=form.querySelector('.notes-fab-hint');
       if(hintEl)hintEl.textContent=trainerComposerHint(enterToSend);
-      const listWrap=panel.querySelector('.notes-fab-trainer-list');
-      if(listWrap)updateNotesFabContent(listWrap,renderTrainerNotesList({notes:dayNotes,canEditNote,esc,dateLabel}));
       const historyWrap=panel.querySelector('.notes-fab-trainer-history');
-      if(historyWrap)updateNotesFabContent(historyWrap,renderTrainerNotesHistory({allNotes:state.data.CoachNotes,selectedDate:date,data:state.data,esc,dateLabel}));
+      if(historyWrap)updateNotesFabContent(historyWrap,renderTrainerNotesHistory({allNotes:state.data.CoachNotes,selectedDate:date,data:state.data,canEditNote,esc,dateLabel}));
     }else{
-      panel.innerHTML=renderTrainerNotesPanel({date,notes:dayNotes,allNotes:state.data.CoachNotes,data:state.data,canEditNote,esc,dateLabel,icon,draft:notesFabDraft,enterToSend});
+      panel.innerHTML=renderTrainerNotesPanel({date,allNotes:state.data.CoachNotes,data:state.data,canEditNote,esc,dateLabel,icon,draft:notesFabDraft,enterToSend});
     }
   }else{
     const groups=groupClientNotes(state.data.CoachNotes,today());

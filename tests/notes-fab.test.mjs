@@ -104,12 +104,12 @@ test('formatBadgeCount and renderNotesFabButton render accessible FAB and polite
   assert.match(clientBtn,/3 chưa đọc/);
 });
 
-test('renderTrainerNotesPanel shows selected-date header, no date input, and own edit/delete controls',()=>{
+test('renderTrainerNotesPanel shows selected-date header, history before composer, no day list, and own edit/delete controls',()=>{
   const own={id:'n1',date:'2026-12-05',text:'Tăng <b>protein</b>',author_uid:'coach-1',author_name:'HLV A'};
   const other={id:'n2',date:'2026-12-05',text:'Note admin',author_uid:'admin-1',author_name:'Admin'};
   const html=renderTrainerNotesPanel({
     date:'2026-12-05',
-    notes:[own,other],
+    allNotes:[own,other],
     canEditNote:n=>n.author_uid==='coach-1',
     esc,
     dateLabel,
@@ -117,11 +117,16 @@ test('renderTrainerNotesPanel shows selected-date header, no date input, and own
   });
   assert.match(html,new RegExp(`Nhận xét cho ${dateLabel('2026-12-05')}`));
   assert.doesNotMatch(html,/type="date"/);
+  assert.doesNotMatch(html,/notes-fab-trainer-list/);
   assert.match(html,/maxlength="2000"/);
   assert.match(html,/>Gửi<\/button>/);
   assert.match(html,/&lt;b&gt;protein&lt;\/b&gt;/);
   assert.match(html,/data-action="note-edit" data-id="n1"/);
+  assert.match(html,/data-action="note-delete" data-id="n1"/);
   assert.doesNotMatch(html,/data-action="note-edit" data-id="n2"/);
+  assert.doesNotMatch(html,/data-action="note-delete" data-id="n2"/);
+  assert.doesNotMatch(html,/<button\b[^>]*>(?:(?!<\/button>).)*<button\b/s);
+  assert.ok(html.indexOf('notes-fab-trainer-history')<html.indexOf('id="notes-fab-form"'));
 });
 
 test('renderClientNotesPanel groups notes, highlights unread, escapes text, and omits edit/create controls',()=>{
@@ -160,32 +165,38 @@ test('trainerHistoryNotes filters active notes and sorts newest first',()=>{
   assert.deepEqual(trainerHistoryNotes(notes).map(n=>n.id),['n2','n4','n1']);
 });
 
-test('renderTrainerNotesHistory renders empty state and marks the currently selected day',()=>{
+test('renderTrainerNotesHistory renders empty state, marks the currently selected day, and gates edit/delete without nested buttons',()=>{
   const emptyHtml=renderTrainerNotesHistory({allNotes:[],selectedDate:'2026-12-05',data:{},esc,dateLabel});
   assert.match(emptyHtml,/Lịch sử nhận xét/);
   assert.match(emptyHtml,/Chưa có nhận xét nào\./);
   assert.doesNotMatch(emptyHtml,/data-action="notes-fab-jump"/);
 
   const notes=[
-    {id:'h1',date:'2026-12-01',text:'Giữ <b>nhịp</b> đều',target_kind:'',target_id:'',updated_at:'2026-12-01T08:00:00Z',deleted:false},
-    {id:'h2',date:'2026-12-05',text:'Tăng đạm bữa trưa',target_kind:'WebMeals',target_id:'m1',updated_at:'2026-12-05T10:00:00Z',deleted:false},
-    {id:'h3',date:'2026-12-05',text:'Đã xóa',target_kind:'',target_id:'',updated_at:'2026-12-05T11:00:00Z',deleted:true},
+    {id:'h1',date:'2026-12-01',text:'Giữ <b>nhịp</b> đều',author_uid:'admin-1',target_kind:'',target_id:'',updated_at:'2026-12-01T08:00:00Z',deleted:false},
+    {id:'h2',date:'2026-12-05',text:'Tăng đạm bữa trưa',author_uid:'coach-1',target_kind:'WebMeals',target_id:'m1',updated_at:'2026-12-05T10:00:00Z',deleted:false},
+    {id:'h3',date:'2026-12-05',text:'Đã xóa',author_uid:'coach-1',target_kind:'',target_id:'',updated_at:'2026-12-05T11:00:00Z',deleted:true},
   ];
   const html=renderTrainerNotesHistory({
     allNotes:notes,
     selectedDate:'2026-12-05',
     data:{WebMeals:[{id:'m1',meal:'lunch',food:'Cơm gà'}]},
+    canEditNote:n=>n.author_uid==='coach-1',
     esc,
     dateLabel,
   });
   assert.match(html,/Lịch sử nhận xét/);
-  assert.match(html,/notes-history-item is-current" aria-current="true" data-action="notes-fab-jump" data-note-id="h2" data-date="2026-12-05" data-target-kind="WebMeals" data-target-id="m1"/);
-  assert.match(html,/notes-history-item" data-action="notes-fab-jump" data-note-id="h1" data-date="2026-12-01"/);
+  assert.match(html,/<div class="notes-history-item is-current"><button type="button" class="notes-history-jump" aria-current="true" data-action="notes-fab-jump" data-note-id="h2" data-date="2026-12-05" data-target-kind="WebMeals" data-target-id="m1"/);
+  assert.match(html,/<div class="notes-history-item"><button type="button" class="notes-history-jump" data-action="notes-fab-jump" data-note-id="h1" data-date="2026-12-01"/);
   assert.match(html,/Đang chọn/);
   assert.match(html,/Ăn uống: Cơm gà/);
   assert.match(html,/Cả ngày/);
   assert.match(html,/&lt;b&gt;nhịp&lt;\/b&gt;/);
   assert.doesNotMatch(html,/Đã xóa/);
+  assert.match(html,/data-action="note-edit" data-id="h2"/);
+  assert.match(html,/data-action="note-delete" data-id="h2"/);
+  assert.doesNotMatch(html,/data-action="note-edit" data-id="h1"/);
+  assert.doesNotMatch(html,/data-action="note-delete" data-id="h1"/);
+  assert.doesNotMatch(html,/<button\b[^>]*>(?:(?!<\/button>).)*<button\b/s);
   assert.ok(html.indexOf('data-note-id="h2"')<html.indexOf('data-note-id="h1"'));
 });
 
@@ -208,11 +219,11 @@ test('canEnterToSend, trainerComposerHint, and shouldSubmitOnEnter handle deskto
   assert.equal(shouldSubmitOnEnter({key:'Enter',shiftKey:false,isComposing:false,keyCode:13},{enterToSend:true,composing:true}),false);
   assert.equal(shouldSubmitOnEnter({key:'Enter',shiftKey:false,isComposing:false,keyCode:13},{enterToSend:false}),false);
 
-  const desktopPanel=renderTrainerNotesPanel({date:'2026-12-05',notes:[],allNotes:[],canEditNote:()=>false,esc,dateLabel,icon,enterToSend:true});
+  const desktopPanel=renderTrainerNotesPanel({date:'2026-12-05',allNotes:[],canEditNote:()=>false,esc,dateLabel,icon,enterToSend:true});
   assert.match(desktopPanel,/Nhấn Enter để gửi, Shift\+Enter để xuống dòng/);
   assert.match(desktopPanel,/Lịch sử nhận xét/);
   assert.match(desktopPanel,/Chưa có nhận xét nào\./);
 
-  const mobilePanel=renderTrainerNotesPanel({date:'2026-12-05',notes:[],allNotes:[],canEditNote:()=>false,esc,dateLabel,icon,enterToSend:false});
+  const mobilePanel=renderTrainerNotesPanel({date:'2026-12-05',allNotes:[],canEditNote:()=>false,esc,dateLabel,icon,enterToSend:false});
   assert.match(mobilePanel,/Nhấn nút Gửi để gửi/);
 });
