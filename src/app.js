@@ -320,7 +320,7 @@ function renderCalDayPanel(cal,day,selected,targets){
   if(!day||!selected)return '';
   const ro=isReadOnly(),order=Object.keys(SCHEMAS).filter(t=>t!=='CoachNotes');
   const items=order.flatMap(table=>active(state.data[table]).filter(r=>r.date===selected).map(r=>({table,r}))).sort((a,b)=>order.indexOf(a.table)-order.indexOf(b.table)||String(a.r.created_at).localeCompare(String(b.r.created_at)));
-  const dayNotes=renderDayNotesCard({date:selected,notes:notesForDate(state.data.CoachNotes,selected),canEditNote,esc,dateLabel,card});
+  const dayNotes=canWriteNotes()?'':renderDayNotesCard({date:selected,notes:notesForDate(state.data.CoachNotes,selected),canEditNote,esc,dateLabel,card});
   return `<section class="card cal-day-panel" id="cal-day-panel"><div class="card-head"><div><h2>${dateLabel(selected,true)}</h2><p class="card-sub">${items.length} mục đã ghi</p></div>${ro?'':`<div class="page-tools compact-tools">${button('Ghi ăn uống','cal-log','','plus',`data-date="${selected}" data-target="eat"`)}${button('Ghi tập luyện','cal-log','','plus',`data-date="${selected}" data-target="gym"`)}</div>`}</div>${cal.renderDayHeadline(day,targets)}${items.length?dayLog(items):'<p class="card-sub">Chưa ghi gì cho ngày này.</p>'}${dayNotes?`<div class="cal-day-notes">${dayNotes}</div>`:''}</section>`;
 }
 function historyResultsBody(){
@@ -842,6 +842,34 @@ function clearNoteHighlight(){
   highlightTimer=highlightFrame=0;
   $('.note-jump-highlight')?.classList.remove('note-jump-highlight');
 }
+function topNavOffset(){
+  const gap=12;
+  const sidebar=$('.sidebar');
+  if(sidebar){
+    const rect=sidebar.getBoundingClientRect();
+    if(rect.height>0&&rect.top<window.innerHeight/2)return rect.bottom+gap;
+  }
+  const phoneBrand=$('.phone-brand');
+  if(phoneBrand){
+    const rect=phoneBrand.getBoundingClientRect();
+    if(rect.height>0&&rect.top<window.innerHeight/2)return rect.bottom+gap;
+  }
+  return gap;
+}
+function scrollToDayPanel(panel){
+  if(!panel)return;
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const behavior=reduced?'auto':'smooth';
+  const offset=topNavOffset();
+  const shell=$('.shell');
+  if(phoneChart.matches&&shell){
+    const top=Math.max(0,shell.scrollTop+panel.getBoundingClientRect().top-shell.getBoundingClientRect().top-offset);
+    shell.scrollTo({top,behavior});
+  }else{
+    const top=Math.max(0,window.scrollY+panel.getBoundingClientRect().top-offset);
+    window.scrollTo({top,behavior});
+  }
+}
 function applyPendingNoteHighlight(){
   if(!noteJump||route()!=='history'||state.historySelectedDate!==noteJump.date||highlightFrame)return;
   const targetInfo=noteJump;
@@ -850,6 +878,11 @@ function applyPendingNoteHighlight(){
     if(noteJump!==targetInfo||route()!=='history'||state.historySelectedDate!==targetInfo.date)return;
     const panel=$('#cal-day-panel');
     if(!panel)return;
+    if(targetInfo.mode==='trainer'){
+      noteJump=null;
+      scrollToDayPanel(panel);
+      return;
+    }
     let el=null;
     if(targetInfo.targetKind&&targetInfo.targetId){
       el=[...panel.querySelectorAll('[data-log-kind][data-log-id]')].find(n=>n.dataset.logKind===targetInfo.targetKind&&n.dataset.logId===targetInfo.targetId)||null;
@@ -877,9 +910,10 @@ async function jumpToClientNote({noteId='',date='',targetKind='',targetId=''}={}
   const repo=state.repo,cached=state.cached;
   const cal=await calendarLoader.load();
   if(state.repo!==repo||state.cached!==cached||!notesFabOpen||notesFabMode()!==mode||!active(state.data.CoachNotes).some(n=>n.id===noteId))return;
-  closeNotesFab({restoreFocus:false});
+  const trainerMode=mode==='trainer';
+  if(!trainerMode)closeNotesFab({restoreFocus:false});
   clearNoteHighlight();
-  const jump=noteJump={noteId,date,targetKind,targetId,fetched:false};
+  const jump=noteJump={noteId,date,targetKind,targetId,fetched:false,mode};
   state.search='';
   const month=date.slice(0,7),week=cal.weekKey(date);
   state.calDay=date;
