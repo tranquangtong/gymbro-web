@@ -4,7 +4,7 @@ import {installDialogViewport} from './ui/dialog-viewport.js';
 import {walkingSettings,applyWalkingSettings,isWalking} from './core/walking.js';
 import {estimateWorkoutBatch,workoutWeight} from './core/workout-kcal.js';
 import {DASHBOARD_DAYS,macroProgress,energyDays,dashboardDay,chooseDashboardDate,renderMacroDials,renderEnergyChart,renderEnergyChartCompact,updateCompactChartSelection,renderWorkoutInsight,previousSessionIndex,focusEnergyChart,energyHero,renderEnergyHero} from './ui/dashboard.js';
-import {notesForDate,notesForTarget,upcomingNotes,renderDayNotesCard,renderUpcomingNotesCard,renderLogNotes,renderTrainerClientsCard,renderAdminUsersList,formatClientLoadProgress,renderClientLoadOverlay} from './ui/roles-ui.js';
+import {notesForDate,notesForTarget,upcomingNotes,renderDayNotesCard,renderUpcomingNotesCard,renderLogNotes,renderTrainerClientsMenu,renderTrainerClientsNav,renderAdminUsersList,formatClientLoadProgress,renderClientLoadOverlay} from './ui/roles-ui.js';
 import {notesSeenKey,readNotesSeen,writeNotesSeen,isNoteUnread,countUnreadNotes,unreadNoteIds,latestNoteTimestamp,groupClientNotes,formatBadgeCount,canEnterToSend,trainerComposerHint,shouldSubmitOnEnter,renderNotesFabButton,renderTrainerNotesHistory,renderTrainerNotesPanel,renderClientNotesPanel} from './ui/notes-fab.js';
 import {isProfileSkipped,markProfileSkipped,clearProfileSkip,canChooseOwnRole,canSwitchOwnRoleInSettings,resolveOnboardingStep,defaultOnboardingRole,roleSwitchConfirmCopy,PROFILE_DEMO_STEPS,PAUSE_SVG,PLAY_SVG,createOnboardingDemoPlayer,renderRoleStep,renderProfileStep,renderProfileReminder,renderSettingsRoleCard} from './ui/onboarding.js';
 import {accessStage,SESSION_MS,sessionValid,verifySession,profileDetails,profileComplete,validatePersonalProfile,estimateEnergy,estimateMacroTargets,suggestMacroGoal,currentNutritionTargets} from './data/access.js';
@@ -36,7 +36,7 @@ function getQuick(){
   }).catch(err=>{quickInit=null;throw err;});
   return quickInit;
 }
-const paths={user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>',logout:'<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/>',dashboard:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',food:'<path d="M4 3v6c0 3 6 3 6 0V3M7 3v18M19 21V3c-5 0-5 10 0 10"/>',gym:'<path d="M7 8v8M3 10v4M17 8v8M21 10v4M7 12h10M5 6v12M19 6v12"/>',history:'<path d="M3 11a9 9 0 1 1 2.6 7M3 4v7h7M12 7v5l3 2"/>',settings:'<path d="M9 3h6l1 4 4 1v8l-4 1-1 4H9l-1-4-4-1V8l4-1z"/><circle cx="12" cy="12" r="3"/>',plus:'<path d="M12 5v14M5 12h14"/>',arrow:'<path d="M5 12h14m-5-5 5 5-5 5"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18"/>',refresh:'<path d="M20 8a8 8 0 1 0 0 8M20 3v5h-5"/>',fire:'<path d="M12 3c1 5-5 6-5 10 0 2 1 3 2 3 0-3 3-3 3-6 5 3 6 8 2 11 9-1 10-12-2-18z"/>',protein:'<path d="m9 3 6 3v6l-6 3-6-3V6zM15 12l6 3v6l-6 3-6-3v-6"/>',scale:'<rect x="3" y="4" width="18" height="17" rx="4"/><path d="M7 8a6 6 0 0 1 10 0M12 7l2 3"/>',chart:'<path d="M4 3v17h17M7 15l5-6 4 3 5-7"/>',check:'<path d="m5 12 4 4L19 6"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>',edit:'<path d="m16 3 5 5-12 12-6 1 1-6zM13 6l5 5"/>',trash:'<path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',leaf:'<path d="M20 3C9 2 1 9 6 17s17 2 14-14zM4 21 16 9"/>',camera:'<rect x="3" y="6" width="18" height="15" rx="3"/><path d="m8 6 2-3h4l2 3"/><circle cx="12" cy="13" r="4"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/>',cloud:'<path d="M7 18a5 5 0 1 1 0-10 6 6 0 0 1 11-1 5.5 5.5 0 1 1 0 11M12 11v10m-3-3 3 3 3-3"/>',copy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 8V3H3v13h5"/>',moon:'<path d="M20 14A8 8 0 0 1 10 4a9 9 0 1 0 10 10z"/>',more:'<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',chevron:'<path d="m6 9 6 6 6-6"/>',left:'<path d="m15 6-6 6 6 6"/>',right:'<path d="m9 6 6 6-6 6"/>',up:'<path d="M12 19V5m-5 5 5-5 5 5"/>',comment:'<path d="M21 12a8 8 0 0 1-11.7 7L4 20l1.1-4.8A8 8 0 1 1 21 12z"/>'};
+const paths={user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>',users:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',logout:'<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/>',dashboard:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',food:'<path d="M4 3v6c0 3 6 3 6 0V3M7 3v18M19 21V3c-5 0-5 10 0 10"/>',gym:'<path d="M7 8v8M3 10v4M17 8v8M21 10v4M7 12h10M5 6v12M19 6v12"/>',history:'<path d="M3 11a9 9 0 1 1 2.6 7M3 4v7h7M12 7v5l3 2"/>',settings:'<path d="M9 3h6l1 4 4 1v8l-4 1-1 4H9l-1-4-4-1V8l4-1z"/><circle cx="12" cy="12" r="3"/>',plus:'<path d="M12 5v14M5 12h14"/>',arrow:'<path d="M5 12h14m-5-5 5 5-5 5"/>',calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18"/>',refresh:'<path d="M20 8a8 8 0 1 0 0 8M20 3v5h-5"/>',fire:'<path d="M12 3c1 5-5 6-5 10 0 2 1 3 2 3 0-3 3-3 3-6 5 3 6 8 2 11 9-1 10-12-2-18z"/>',protein:'<path d="m9 3 6 3v6l-6 3-6-3V6zM15 12l6 3v6l-6 3-6-3v-6"/>',scale:'<rect x="3" y="4" width="18" height="17" rx="4"/><path d="M7 8a6 6 0 0 1 10 0M12 7l2 3"/>',chart:'<path d="M4 3v17h17M7 15l5-6 4 3 5-7"/>',check:'<path d="m5 12 4 4L19 6"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>',edit:'<path d="m16 3 5 5-12 12-6 1 1-6zM13 6l5 5"/>',trash:'<path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',leaf:'<path d="M20 3C9 2 1 9 6 17s17 2 14-14zM4 21 16 9"/>',camera:'<rect x="3" y="6" width="18" height="15" rx="3"/><path d="m8 6 2-3h4l2 3"/><circle cx="12" cy="13" r="4"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/>',cloud:'<path d="M7 18a5 5 0 1 1 0-10 6 6 0 0 1 11-1 5.5 5.5 0 1 1 0 11M12 11v10m-3-3 3 3 3-3"/>',copy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 8V3H3v13h5"/>',moon:'<path d="M20 14A8 8 0 0 1 10 4a9 9 0 1 0 10 10z"/>',more:'<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',chevron:'<path d="m6 9 6 6 6-6"/>',left:'<path d="m15 6-6 6 6 6"/>',right:'<path d="m9 6 6 6-6 6"/>',up:'<path d="M12 19V5m-5 5 5-5 5 5"/>',comment:'<path d="M21 12a8 8 0 0 1-11.7 7L4 20l1.1-4.8A8 8 0 1 1 21 12z"/>'};
 const icon=(name)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]||paths.info}</svg>`;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(v,d=0)=>num(v)===null?'—':Number(v).toLocaleString('vi-VN',{maximumFractionDigits:d});
@@ -44,9 +44,10 @@ const $=s=>document.querySelector(s);
 const nav=[['dashboard','dashboard','Hôm nay'],['eat','food','Ăn uống'],['gym','gym','Tập luyện'],['history','history','Nhật ký'],['archive','history','Tư liệu'],['settings','settings','Thêm']];
 const STORE='gymbro.v1.preferences';
 let preferences={};try{preferences=JSON.parse(localStorage.getItem(STORE)||'{}');}catch{}
-const state={mode:startupMode(preferences),data:emptyData(),repo:null,connected:false,dashboardDate:null,date:today(),calWeek:null,historySelectedDate:null,historyFrom:shiftDate(today(),-6),historyTo:today(),historyType:'all',historyOpen:new Set(),historyTouched:new Set(),search:'',exercise:'',busy:false,connectionError:'',initialized:false,authRestoring:true,localPending:0,accountProfile:{},trainerClients:[],trainerClientsLoaded:false,trainerClientsLoading:false,viewingClient:null,openingOwner:null,adminLoaded:false,onboardingStep:null,onboardingRole:null,switchingAccount:null};
+const state={mode:startupMode(preferences),data:emptyData(),repo:null,connected:false,dashboardDate:null,date:today(),calWeek:null,historySelectedDate:null,historyFrom:shiftDate(today(),-6),historyTo:today(),historyType:'all',historyOpen:new Set(),historyTouched:new Set(),search:'',exercise:'',busy:false,connectionError:'',initialized:false,authRestoring:true,localPending:0,accountProfile:{},trainerClients:[],trainerClientsLoaded:false,trainerClientsLoading:false,trainerClientsOpen:false,viewingClient:null,openingOwner:null,adminLoaded:false,onboardingStep:null,onboardingRole:null,switchingAccount:null};
 const isReadOnly=()=>Boolean(state.repo?.readOnly);
 const isTrainer=()=>Boolean(state.repo?.isTrainer);
+const canUseTrainerClients=()=>Boolean(state.connected&&isTrainer()&&typeof state.repo?.listClients==='function');
 const canWriteNotes=()=>Boolean(state.connected&&typeof state.repo?.saveNote==='function'&&state.repo.s.auth.currentUser?.uid===state.repo.uid&&((state.repo.isTrainer&&state.repo.readOnly)||(isAdmin(state.repo.s.auth.currentUser)&&state.repo.ownerUid!==state.repo.uid)));
 const canEditNote=note=>Boolean(canWriteNotes()&&note?.author_uid===state.repo?.uid);
 // Phones get a chart that fits the card; re-render when crossing the breakpoint (rotation, resize).
@@ -126,7 +127,7 @@ function floatingLogActions(type='both'){
 
 function card(title,subtitle,body,tools='',cls=''){return `<section class="card ${cls}"><div class="card-head"><div><h2>${title}</h2>${subtitle?`<p class="card-sub">${subtitle}</p>`:''}</div>${tools}</div>${body}</section>`;}
 // Floating account avatar (Google photo or initials in a blue/amber brand ring) and its menu.
-let accountHtml='';
+let accountHtml='',trainerNavMenuHtml='',phoneTrainerMenuHtml='',trainerClientsPendingFocus='none';
 function accountUser(){const u=state.repo?.s.auth.currentUser||state.retrySession?.service.auth.currentUser;if(u)return {name:u.displayName||'',email:u.email||'',photo:u.photoURL||''};return state.cached?.user||null;}
 function renderAccount(mode){
   const el=$('#account');if(!el)return;
@@ -149,12 +150,134 @@ function renderAccount(mode){
   if(html!==accountHtml){el.innerHTML=html;accountHtml=html;}
 }
 function closeAccount(){if(state.accountOpen){state.accountOpen=false;renderChrome();}}
+function trainerClientsTrigger(){
+  return phoneChart.matches?$('#phone-trainer-clients-button'):$('#trainer-clients-button');
+}
+function trainerClientsMenuEl(){
+  return phoneChart.matches?$('#phone-trainer-clients-menu'):$('#trainer-clients-menu');
+}
+function trainerClientsMenuItems(){
+  const menu=trainerClientsMenuEl();
+  return menu?[...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')]:[];
+}
+function focusTrainerClientsMenuItem(target='first'){
+  const items=trainerClientsMenuItems();
+  if(!items.length)return false;
+  (target==='last'?items.at(-1):items[0])?.focus({preventScroll:true});
+  return true;
+}
+function openTrainerClients({focus='none'}={}){
+  if(!canUseTrainerClients())return;
+  if(state.accountOpen)state.accountOpen=false;
+  if(notesFabOpen)closeNotesFab({restoreFocus:false});
+  state.trainerClientsOpen=true;
+  trainerClientsPendingFocus=focus;
+  if(!state.trainerClientsLoaded&&!state.trainerClientsLoading)void loadTrainerClients();
+  renderChrome();
+}
+function closeTrainerClients({restoreFocus=false}={}){
+  trainerClientsPendingFocus='none';
+  if(!state.trainerClientsOpen)return;
+  state.trainerClientsOpen=false;
+  renderChrome();
+  if(restoreFocus)trainerClientsTrigger()?.focus({preventScroll:true});
+}
+function syncTrainerClientsHost(host,common,opts,cachedMenuHtml){
+  if(!host)return {menuHtml:cachedMenuHtml,hadFocus:false,activeAction:'',activeUid:''};
+  if(!common){
+    if(host.innerHTML)host.innerHTML='';
+    return {menuHtml:'',hadFocus:false,activeAction:'',activeUid:''};
+  }
+  let trigger=host.querySelector(`#${opts.buttonId}`);
+  if(!trigger){
+    host.innerHTML=renderTrainerClientsNav({...common,...opts,open:false});
+    trigger=host.querySelector(`#${opts.buttonId}`);
+    cachedMenuHtml='';
+  }
+  trigger?.classList.toggle('active',opts.open);
+  trigger?.classList.toggle('is-viewing',common.viewingClient);
+  trigger?.setAttribute('aria-expanded',String(opts.open));
+  const menuEl=host.querySelector(`#${opts.menuId}`);
+  if(!opts.open){
+    const hadFocus=Boolean(menuEl&&menuEl.contains(document.activeElement));
+    menuEl?.remove();
+    return {menuHtml:'',hadFocus,activeAction:'',activeUid:''};
+  }
+  const nextMenuHtml=renderTrainerClientsMenu({...common,menuId:opts.menuId});
+  if(menuEl&&nextMenuHtml===cachedMenuHtml){
+    return {menuHtml:cachedMenuHtml,hadFocus:false,activeAction:'',activeUid:''};
+  }
+  const activeEl=document.activeElement;
+  const hadFocus=Boolean(menuEl&&menuEl.contains(activeEl));
+  const activeAction=hadFocus?(activeEl?.dataset?.action||''):'';
+  const activeUid=hadFocus?(activeEl?.dataset?.uid||''):'';
+  if(menuEl)menuEl.outerHTML=nextMenuHtml;
+  else trigger?.insertAdjacentHTML('afterend',nextMenuHtml);
+  return {menuHtml:nextMenuHtml,hadFocus,activeAction,activeUid};
+}
+function renderTrainerClientsChrome(){
+  const enabled=canUseTrainerClients();
+  if(!enabled&&state.trainerClientsOpen)state.trainerClientsOpen=false;
+  if(!state.trainerClientsOpen)trainerClientsPendingFocus='none';
+  const common=enabled?{
+    clients:state.trainerClients,
+    loading:Boolean(state.trainerClientsLoading),
+    currentOwnerUid:state.repo.ownerUid,
+    viewingClient:isReadOnly(),
+    openingUid:state.openingOwner?.uid||'',
+    esc,
+    icon,
+  }:null;
+  const navSync=syncTrainerClientsHost($('#trainer-nav'),common,{
+    open:state.trainerClientsOpen&&!phoneChart.matches,
+    buttonId:'trainer-clients-button',
+    menuId:'trainer-clients-menu',
+    triggerClass:'nav-link trainer-nav-trigger',
+    textClass:'nav-text',
+  },trainerNavMenuHtml);
+  trainerNavMenuHtml=navSync.menuHtml;
+  const phoneSync=syncTrainerClientsHost($('#phone-trainer-clients'),common,{
+    open:state.trainerClientsOpen&&phoneChart.matches,
+    buttonId:'phone-trainer-clients-button',
+    menuId:'phone-trainer-clients-menu',
+    triggerClass:'phone-trainer-trigger',
+    textClass:'phone-trainer-label',
+  },phoneTrainerMenuHtml);
+  phoneTrainerMenuHtml=phoneSync.menuHtml;
+  if(!state.trainerClientsOpen||document.querySelector('dialog[open]'))return;
+  const trigger=trainerClientsTrigger(),menu=trainerClientsMenuEl(),activeEl=document.activeElement;
+  const inControl=Boolean((trigger&&activeEl===trigger)||(menu&&menu.contains(activeEl)));
+  const lostFocus=!activeEl||activeEl===document.body||activeEl===document.documentElement;
+  const hadMenuFocus=navSync.hadFocus||phoneSync.hadFocus;
+  if(trainerClientsPendingFocus!=='none'){
+    if(inControl||lostFocus||hadMenuFocus){
+      if(!state.trainerClientsLoading){
+        const focused=focusTrainerClientsMenuItem(trainerClientsPendingFocus);
+        trainerClientsPendingFocus='none';
+        if(!focused)trigger?.focus({preventScroll:true});
+      }else if(!inControl){
+        trigger?.focus({preventScroll:true});
+      }
+    }else{
+      trainerClientsPendingFocus='none';
+    }
+    return;
+  }
+  if(hadMenuFocus&&!inControl){
+    const activeAction=navSync.hadFocus?navSync.activeAction:phoneSync.activeAction;
+    const activeUid=navSync.hadFocus?navSync.activeUid:phoneSync.activeUid;
+    const sameItem=menu&&activeAction?[...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')].find(el=>el.dataset.action===activeAction&&(!activeUid||el.dataset.uid===activeUid)):null;
+    if(sameItem)sameItem.focus({preventScroll:true});
+    else if(!focusTrainerClientsMenuItem('first'))trigger?.focus({preventScroll:true});
+  }
+}
 function renderChrome(){
   // Build the nav links once and only flip the active state afterwards. Replacing them on every
   // render (live-sync ticks right after a save + toast) swallowed taps on phones.
   const navEl=$('#navigation'),visibleNav=nav.filter(n=>n[0]!=='archive'),navKey=visibleNav.map(n=>n[0]).join();
-  if(navEl.dataset.key!==navKey){navEl.innerHTML=visibleNav.map(([id,ico,label])=>`<a href="#${id}" class="nav-link" data-route="${id}" title="${label}">${icon(ico)}<span class="nav-text">${label}</span></a>`).join('');navEl.dataset.key=navKey;}
-  for(const link of navEl.querySelectorAll('.nav-link')){const on=link.dataset.route===route();link.classList.toggle('active',on);if(on)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');}
+  if(navEl.dataset.key!==navKey){navEl.innerHTML=visibleNav.map(([id,ico,label])=>`<a href="#${id}" class="nav-link" data-route="${id}" title="${label}">${icon(ico)}<span class="nav-text">${label}</span></a>`).join('')+'<div id="trainer-nav" class="trainer-nav"></div>';navEl.dataset.key=navKey;trainerNavMenuHtml='';}
+  for(const link of navEl.querySelectorAll('.nav-link[data-route]')){const on=link.dataset.route===route();link.classList.toggle('active',on);if(on)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');}
+  renderTrainerClientsChrome();
   const mode=state.cached&&!state.initialized?(state.connectionError?'Dữ liệu đã lưu · chưa kết nối':'Đang đồng bộ…'):state.mode==='demo'?'Dữ liệu mẫu':state.mode==='local'?'Trên thiết bị':state.connected?(state.initialized?backendName()+' · tự đồng bộ':backendName()+' · chờ kết nối'):state.authRestoring?'Đang khôi phục…':'Chưa đăng nhập';
   renderAccount(mode);
   const banner=$('#storage-banner'),ro=state.connected&&isReadOnly();
@@ -258,7 +381,6 @@ function render({resetChart=false}={}){
   }
   stopOnboardingDemo();
   boot.mark(stage==='cached'?'cached':'ready');
-  if(route()==='settings'&&state.connected&&isTrainer()&&typeof state.repo?.listClients==='function'&&!state.trainerClientsLoaded&&!state.trainerClientsLoading)void loadTrainerClients();
   if(route()==='admin'&&state.connected&&isAdmin(state.repo?.s.auth.currentUser)&&!state.adminLoaded)void loadAdminUsers();
   if(route()==='history'&&$('#history-results')){renderHistoryResults();syncNotesFab();return;}
   $('#main').innerHTML=({dashboard:dashboard,eat:eatPage,gym:gymPage,history:historyPage,archive:archivePage,settings:settingsPage,admin:adminPage})[route()]();
@@ -366,10 +488,7 @@ function settingsPage(){
     return heading('','Thêm','Tài khoản, hồ sơ và dữ liệu.')+`<div class="settings-simple"><section class="card" aria-busy="true"><p class="card-sub">Đang tải cài đặt…</p></section></div>`;
   }
   const roleCard=state.connected?renderSettingsRoleCard({repo:state.repo,card,esc,icon}):'';
-  const trainerCard=state.connected&&isTrainer()&&typeof state.repo?.listClients==='function'
-    ?renderTrainerClientsCard({clients:state.trainerClients,loading:state.trainerClientsLoading,currentOwnerUid:state.repo.ownerUid,openingUid:state.openingOwner?.uid||'',esc,card,button})
-    :'';
-  return mod.firebaseSettings({state,bootTiming:boot.marks,profile:latestProfile(state.data.WebProfile),fmt,esc,card,button,heading,dateLabel,roleCard,trainerCard})+migrationCard();
+  return mod.firebaseSettings({state,bootTiming:boot.marks,profile:latestProfile(state.data.WebProfile),fmt,esc,card,button,heading,dateLabel,roleCard})+migrationCard();
 }
 function migrationReport(r){const labels=migrateLoader.peek()?.KIND_LABELS||DEFAULT_KIND_LABELS;return `<div class="migration-report"><p class="migration-title"><strong>${esc(r.email||r.uid)}</strong> <span class="${r.match?'ok':'bad'}">${r.match?'Khớp hoàn toàn':'Chưa khớp'}</span></p><div class="chart-table-scroll"><table class="migration-table"><thead><tr><th scope="col">Loại</th><th scope="col">Firestore</th><th scope="col">Cloudflare</th><th scope="col">Mới chép</th><th scope="col">Đối chiếu</th></tr></thead><tbody>${Object.entries(r.kinds).map(([k,v])=>`<tr><th scope="row">${labels[k]||k}</th><td>${fmt(v.source)}</td><td>${fmt(v.target)}</td><td>${fmt(v.saved)}</td><td class="${v.match?'ok':'bad'}">${v.match?'Khớp':`Thiếu ${v.diff.missing.length}, khác ${v.diff.changed.length}, dư ${v.diff.extra.length}`}</td></tr>`).join('')}</tbody></table></div>${Object.entries(r.kinds).filter(([,v])=>!v.match).map(([k,v])=>`<p class="form-note">${labels[k]||k}: ${esc([...v.diff.missing.map(id=>'thiếu '+id),...v.diff.changed.map(id=>'khác '+id),...v.diff.extra.map(id=>'dư '+id)].slice(0,8).join(', '))}</p>`).join('')}</div>`;}
 function migrationCard(){if(!BACKEND.apiBase||!state.connected||state.repo?.ownerUid!==state.repo?.uid||isReadOnly())return '';const admin=isAdmin(state.repo?.s.auth.currentUser);return `<div class="settings-simple">${card('Chuyển dữ liệu sang Cloudflare',BACKEND.kind==='cloudflare'?'Đang dùng Cloudflare. Chạy lại chỉ để bổ sung mục còn trên Firestore.':'Firestore vẫn là nơi lưu chính cho tới khi chuyển chính thức.',`<p class="form-note">Sao chép nhật ký, hồ sơ, tư liệu và thư viện món từ Firestore sang Cloudflare D1, giữ nguyên ID và chủ sở hữu. Không xoá gì trên Firestore. Chạy lại an toàn: mục đã có chỉ được cập nhật khi Firestore có bản mới hơn. Ảnh món không được chuyển; ảnh mới được giữ trên Cloudflare 7 ngày.</p><div class="page-tools">${button('Chuyển dữ liệu của tôi','cf-migrate','primary','cloud')}${admin?button('Chuyển mọi tài khoản','cf-migrate-all','','cloud'):''}</div><p class="form-note" id="cf-progress" role="status"></p>${(state.migration||[]).map(migrationReport).join('')}`)}</div>`;}
@@ -468,7 +587,7 @@ function resetAccountState(){
   Object.assign(state,{
     repo:null,retrySession:null,cached:null,connected:false,initialized:false,authRestoring:false,
     data:emptyData(),accountProfile:{},localPending:0,connectionError:'',
-    trainerClients:[],trainerClientsLoaded:false,trainerClientsLoading:false,viewingClient:null,
+    trainerClients:[],trainerClientsLoaded:false,trainerClientsLoading:false,trainerClientsOpen:false,viewingClient:null,
     adminLoaded:false,onboardingStep:null,onboardingRole:null,migration:null,
     dashboardDate:null,date:today(),historyFrom:shiftDate(today(),-6),historyTo:today(),
     historyType:'all',search:'',exercise:'',
@@ -543,7 +662,7 @@ async function activateFirebase(service,{verified=false}={}){
   state.retrySession=null;
   const authUser=service.auth.currentUser;
   if(authUser?.uid)rememberAccount(localStorage,{uid:authUser.uid,email:authUser.email||'',display_name:authUser.displayName||'',photo_url:authUser.photoURL||''},Date.now());
-  liveSync.stop();clearOwnerDialogs();stopOnboardingDemo();onboardingRoleError='';adminUsers=[];state.adminLoaded=false;state.trainerClients=[];state.trainerClientsLoaded=false;state.trainerClientsLoading=false;state.viewingClient=null;state.onboardingStep=null;state.onboardingRole=null;const generation=++authVersion;
+  liveSync.stop();clearOwnerDialogs();stopOnboardingDemo();onboardingRoleError='';adminUsers=[];state.adminLoaded=false;state.trainerClients=[];state.trainerClientsLoaded=false;state.trainerClientsLoading=false;state.trainerClientsOpen=false;state.viewingClient=null;state.onboardingStep=null;state.onboardingRole=null;const generation=++authVersion;
   state.mode='firebase';state.repo=createRepository(service);const repo=state.repo;
   state.connected=true;state.authRestoring=false;state.initialized=false;state.connectionError='';
   const snap=readSnapshot(localStorage,Date.now(),repo.uid);
@@ -553,7 +672,7 @@ async function activateFirebase(service,{verified=false}={}){
   localError='';remember();render();
   try{
     // /v1/me keeps the account directory and role current; re-render once role resolves.
-    repo.registerOwner().then(()=>{if(generation===authVersion&&state.mode==='firebase'&&state.repo===repo){if(repo.isTrainer&&typeof repo.listClients==='function')void loadTrainerClients();render();}}).catch(()=>{});const data=await repo.load();boot.mark('data');
+    repo.registerOwner().then(()=>{if(generation===authVersion&&state.mode==='firebase'&&state.repo===repo)render();}).catch(()=>{});const data=await repo.load();boot.mark('data');
     if(generation!==authVersion||state.mode!=='firebase'||state.repo!==repo)return;
     state.data=data;state.accountProfile=latestProfile(data.WebProfile);state.initialized=true;state.cached=null;resumeRetry.reset();if(document.visibilityState!=='hidden')liveSync.start(repo);render();void refreshLocalPending({defer:true});
   }catch(e){if(generation!==authVersion||state.repo!==repo)return;state.connectionError=e.message;state.initialized=false;resumeRetry.failed();render();throw e;}
@@ -563,16 +682,17 @@ async function loadTrainerClients({force=false}={}){
   if(!state.connected||!repo?.isTrainer||typeof repo.listClients!=='function')return;
   if(state.trainerClientsLoading||(state.trainerClientsLoaded&&!force))return;
   const request={};
-  state.trainerClientsLoading=request;if(route()==='settings')render();
+  state.trainerClientsLoading=request;renderChrome();
   const isCurrent=()=>state.repo===repo&&state.trainerClientsLoading===request;
   try{
     const list=await repo.listClients();
     if(!isCurrent())return;
     state.trainerClients=Array.isArray(list)?list:[];
+    state.trainerClientsLoaded=true;
   }catch(e){
     if(isCurrent())toast(firebaseError(e),true);
   }finally{
-    if(isCurrent()){state.trainerClientsLoading=false;state.trainerClientsLoaded=true;if(route()==='settings')render();}
+    if(isCurrent()){state.trainerClientsLoading=false;renderChrome();}
   }
 }
 async function loadAdminUsers(){
@@ -786,6 +906,7 @@ function openNotesFab(){
   const mode=notesFabMode();
   if(!mode)return;
   closeAccount();
+  closeTrainerClients();
   notesFabUnreadIds.clear();
   notesFabOpen=true;
   syncNotesFab();
@@ -991,8 +1112,8 @@ async function ensureRange(from){const repo=state.repo;if(!repo?.ensureRange)ret
 function ensureDashboardRange(){const t=state.dashboardDate||today();return ensureRange(shiftDate(t,1-DASHBOARD_DAYS));}
 async function exportData(){if(state.repo?.loadAll){const repo=state.repo,all=await repo.loadAll();if(state.repo===repo)state.data=all;}const data=Object.fromEntries(Object.keys(SCHEMAS).map(t=>[t,state.data[t].map(r=>cleanRecord(t,r))]));data.Archive=(state.data.Archive||[]).map(r=>cleanRecord('Archive',r));const blob=new Blob([JSON.stringify({app:'GymBro Web',version:2,mode:state.mode,exported_at:new Date().toISOString(),timezone:'Asia/Ho_Chi_Minh',data},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='gymbro-'+state.mode+'-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
-const READ_ONLY_SAFE_ACTIONS=new Set(['retry-connect','firebase-login','firebase-login-anyway','copy-link','disconnect','close-editor','cancel-confirm','chart-day','week-prev','week-next','week-today','cal-prev','cal-next','cal-today','cal-day','cal-log','account-view','account-settings','account-admin','account-refresh','account-switch','account-add','account-forget','dashboard-shift','dashboard-today','dashboard-pick-date','day-prev','day-next','view-workout-day','export','trainer-refresh-clients','trainer-open-client','exit-client-view','note-open','note-edit','note-delete','note-cancel','notes-fab-toggle','notes-fab-close','notes-fab-jump','onboard-select-role','onboard-back-role','onboard-skip-profile','onboard-demo-step','onboard-demo-toggle','onboard-demo-replay']);
-async function action(el){const a=el.dataset.action;if(el.closest('.account-menu')&&!['account-switch','account-add','account-forget'].includes(a))state.accountOpen=false;if(state.busy&&!['cancel-confirm','notes-fab-close'].includes(a))return;if(['local','demo'].includes(a))throw Error('Cần đăng nhập Firebase để sử dụng.');if(!READ_ONLY_SAFE_ACTIONS.has(a)){if(!writable({profile:['new-profile','estimate-energy','admin-refresh','admin-owner','onboard-confirm-role','settings-switch-role'].includes(a)||el.closest('#entry-form')&&editorContext?.table==='WebProfile'}))return;}
+const READ_ONLY_SAFE_ACTIONS=new Set(['retry-connect','firebase-login','firebase-login-anyway','copy-link','disconnect','close-editor','cancel-confirm','chart-day','week-prev','week-next','week-today','cal-prev','cal-next','cal-today','cal-day','cal-log','account-view','account-settings','account-admin','account-refresh','account-switch','account-add','account-forget','dashboard-shift','dashboard-today','dashboard-pick-date','day-prev','day-next','view-workout-day','export','trainer-clients-toggle','trainer-clients-close','trainer-refresh-clients','trainer-open-client','exit-client-view','note-open','note-edit','note-delete','note-cancel','notes-fab-toggle','notes-fab-close','notes-fab-jump','onboard-select-role','onboard-back-role','onboard-skip-profile','onboard-demo-step','onboard-demo-toggle','onboard-demo-replay']);
+async function action(el,e){const a=el.dataset.action;if(el.closest('.account-menu')&&!['account-switch','account-add','account-forget'].includes(a))state.accountOpen=false;if(state.busy&&!['cancel-confirm','notes-fab-close'].includes(a))return;if(['local','demo'].includes(a))throw Error('Cần đăng nhập Firebase để sử dụng.');if(!READ_ONLY_SAFE_ACTIONS.has(a)){if(!writable({profile:['new-profile','estimate-energy','admin-refresh','admin-owner','onboard-confirm-role','settings-switch-role'].includes(a)||el.closest('#entry-form')&&editorContext?.table==='WebProfile'}))return;}
   if(a==='onboard-select-role'){
     state.onboardingRole=el.dataset.role==='trainer'?'trainer':'client';
     onboardingRoleError='';
@@ -1058,12 +1179,15 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
   if(a==='note-open')return openNoteDialog({date:el.dataset.date||state.date||today(),target_kind:el.dataset.targetKind||'',target_id:el.dataset.targetId||''});
   if(a==='note-edit'){const note=active(state.data.CoachNotes||[]).find(n=>n.id===el.dataset.id);if(!note||!canEditNote(note))return toast('Chỉ được sửa nhận xét do bạn viết.',true);return openNoteDialog({note});}
   if(a==='note-delete')return deleteCoachNote(el.dataset.id);
+  if(a==='trainer-clients-toggle'){const kb=e?.detail===0;return state.trainerClientsOpen?closeTrainerClients({restoreFocus:kb}):openTrainerClients({focus:kb?'first':'none'});}
+  if(a==='trainer-clients-close')return closeTrainerClients({restoreFocus:true});
   if(a==='trainer-refresh-clients')return loadTrainerClients({force:true});
   if(a==='trainer-open-client'){
     if(!state.connected||!isTrainer())throw Error('Chỉ huấn luyện viên được xem dữ liệu học viên.');
     if(!writable({profile:true,allowReadOnly:true}))return;
     const targetUid=el.dataset.uid;if(!targetUid)return;
     const label=el.dataset.email||el.dataset.name||targetUid;
+    state.trainerClientsOpen=false;
     state.busy=true;
     const token=startClientLoad(targetUid,label);
     render();
@@ -1086,7 +1210,7 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
     }
     return;
   }
-  if(a==='exit-client-view'){if(!isReadOnly())return;state.busy=true;try{await switchToOwnRepo();}finally{state.busy=false;}return;}
+  if(a==='exit-client-view'){if(!isReadOnly())return;closeTrainerClients();state.busy=true;try{await switchToOwnRepo();}finally{state.busy=false;}return;}
   if(a==='copy-link'){const url=appLink();try{await navigator.clipboard.writeText(url);toast('Đã sao chép liên kết. Dán vào trình duyệt để mở GymBro.');}catch{window.prompt('Sao chép liên kết này:',url);}return;}
   if(a==='firebase-login-anyway')return connect({force:true});
   if(a==='account-view'||a==='account-settings'){closeAccount();if(route()==='settings')return render();location.hash='settings';return;}
@@ -1227,7 +1351,7 @@ document.addEventListener('pointerover',e=>preloadForTarget(e.target),{passive:t
 document.addEventListener('focusin',e=>preloadForTarget(e.target));
 document.addEventListener('click',e=>{
   const el=e.target.closest('[data-action]');
-  if(el){e.preventDefault();Promise.resolve(action(el)).catch(err=>toast(err.message,true));return;}
+  if(el){e.preventDefault();Promise.resolve(action(el,e)).catch(err=>toast(err.message,true));return;}
   if(!quickInstance){
     const qEl=e.target.closest('[data-quick]');
     if(qEl){e.preventDefault();getQuick().then(q=>q.trigger(qEl)).catch(err=>toast(err.message,true));}
@@ -1325,9 +1449,40 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('input',e=>{if(e.target.closest('#entry-form')){if(e.target.name==='exercise')updateForm();scheduleSaveDraft();}if(e.target.id==='history-search'&&!searchComposing&&!e.isComposing)setHistorySearch(e.target.value);if(e.target.id==='notes-fab-text')notesFabDraft=e.target.value;});
 $('#editor').addEventListener('cancel',e=>{e.preventDefault();closeEditor();});$('#note-dialog')?.addEventListener('cancel',e=>{e.preventDefault();closeNoteDialog();});$('#confirm-dialog').addEventListener('cancel',e=>{if(state.busy)e.preventDefault();});
 async function refreshData(){if(state.busy)return;if(['cached','error'].includes(accessStage(state))){resumeFirebase();return;}if(!writable({profile:true,allowReadOnly:true}))return;if(state.mode==='firebase'&&!state.connected){location.hash='settings';return toast('Đăng nhập Google để làm mới dữ liệu.',true);}state.busy=true;try{await load({force:true});state.connectionError='';if(state.mode==='firebase'){state.initialized=true;liveSync.start(state.repo);await refreshLocalPending();}render();toast('Đã làm mới dữ liệu.');}catch(e){state.connectionError=e.message;render();toast(e.message,true);}finally{state.busy=false;}}
-// Account menu: toggle on the avatar, close on outside click or Escape.
-document.addEventListener('click',e=>{if(e.target.closest('#account-button')){if(state.switchingAccount)return;state.accountOpen=!state.accountOpen;renderChrome();return;}if(state.accountOpen&&!e.target.closest('.account-menu')&&!state.switchingAccount)closeAccount();});
+// Account menu and trainer clients dropdown: toggle on trigger, close on outside click or Escape.
+document.addEventListener('click',e=>{
+  if(e.target.closest('#account-button')){
+    if(state.switchingAccount)return;
+    if(state.trainerClientsOpen)state.trainerClientsOpen=false;
+    state.accountOpen=!state.accountOpen;
+    renderChrome();
+    return;
+  }
+  if(state.accountOpen&&!e.target.closest('.account-menu')&&!state.switchingAccount)closeAccount();
+  if(state.trainerClientsOpen&&!e.target.closest('.trainer-nav,.phone-trainer-float,.trainer-nav-trigger,.phone-trainer-trigger,.trainer-clients-menu'))closeTrainerClients();
+});
 document.addEventListener('keydown',e=>{
+  const trainerBtn=e.target.closest?.('#trainer-clients-button,#phone-trainer-clients-button');
+  if(trainerBtn&&(e.key==='ArrowDown'||e.key==='ArrowUp')){
+    e.preventDefault();
+    const target=e.key==='ArrowUp'?'last':'first';
+    if(!state.trainerClientsOpen)openTrainerClients({focus:target});
+    else if(!focusTrainerClientsMenuItem(target)&&state.trainerClientsLoading)trainerClientsPendingFocus=target;
+    return;
+  }
+  if(state.trainerClientsOpen&&!document.querySelector('dialog[open]')){
+    if(e.key==='Escape'){e.preventDefault();closeTrainerClients({restoreFocus:true});return;}
+    if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)&&e.target.closest?.('.trainer-clients-menu')){
+      const items=trainerClientsMenuItems();
+      if(items.length){
+        e.preventDefault();
+        const idx=items.indexOf(document.activeElement);
+        const next=e.key==='Home'?0:e.key==='End'?items.length-1:e.key==='ArrowDown'?(idx+1)%items.length:(idx-1+items.length)%items.length;
+        items[next]?.focus({preventScroll:true});
+        return;
+      }
+    }
+  }
   if(e.key==='Escape'&&state.accountOpen&&!state.switchingAccount){closeAccount();$('#account-button')?.focus();return;}
   if(!notesFabOpen||document.querySelector('dialog[open]'))return;
   if(e.key==='Escape'){e.preventDefault();closeNotesFab();return;}
@@ -1346,7 +1501,7 @@ for(const id of ['#note-dialog','#confirm-dialog'])$(id).addEventListener('close
 });
 // A Google photo that fails to load falls back to the brand ring with no image.
 document.addEventListener('error',e=>{if(e.target.classList?.contains('avatar-img'))e.target.replaceWith(Object.assign(document.createElement('span'),{className:'avatar-initials',textContent:'•'}));},true);
-window.addEventListener('hashchange',()=>{searchComposing=false;applyHistorySearch.cancel();if(route()!=='history')clearNoteHighlight();render();window.scrollTo({top:0});$('.shell').scrollTop=0;});
+window.addEventListener('hashchange',()=>{state.trainerClientsOpen=false;searchComposing=false;applyHistorySearch.cancel();if(route()!=='history')clearNoteHighlight();render();window.scrollTo({top:0});$('.shell').scrollTop=0;});
 window.addEventListener('storage',async e=>{if(e.key===notesSeenKey(state.repo?.uid||state.cached?.uid))syncNotesFab();if(state.mode!=='firebase'&&e.key===state.repo?.key){try{await load();render();}catch(e){toast(e.message,true);}}});
 const resumeRetry=createResumeRetry({run:()=>resumeFirebase(),visible:()=>document.visibilityState!=='hidden',blocked:()=>state.busy||notesFabOpen||['#editor','#note-dialog','#confirm-dialog','#quick-dialog'].some(id=>$(id)?.open)});
 const liveSync=createLiveSync({isCurrent:repo=>state.mode==='firebase'&&state.connected&&state.repo===repo,onRows:(table,rows)=>{state.data[table]=rows;if(table==='WebProfile'&&state.repo?.ownerUid===state.repo?.uid)state.accountProfile=latestProfile(rows);render();},onError:e=>{state.connectionError='Tự đồng bộ tạm dừng: '+e.message;if(e.code==='auth/session-expired')expireSession();else resumeRetry.failed();render();}});

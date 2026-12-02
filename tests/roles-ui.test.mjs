@@ -12,12 +12,15 @@ import {
   renderUpcomingNotesCard,
   renderLogNotes,
   renderTrainerClientsCard,
+  renderTrainerClientsMenu,
+  renderTrainerClientsNav,
   renderAdminUsersList,
   formatClientLoadProgress,
   renderClientLoadOverlay,
 } from '../src/ui/roles-ui.js';
 
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const icon=name=>`<svg data-icon="${name}"></svg>`;
 const button=(text,action,cls='',ico='',extra='')=>`<button class="button ${cls}" data-action="${action}" ${extra}>${text}</button>`;
 const card=(title,subtitle,body,tools='',cls='')=>`<section class="card ${cls}"><h2>${title}</h2><p>${subtitle}</p>${tools}${body}</section>`;
 
@@ -125,19 +128,77 @@ test('Trainer clients card lists clients with Xem button and exit button for act
   assert.match(html,/data-action="trainer-open-client"[^>]*data-uid="c2"/);
 });
 
-test('firebaseSettings hides edit/import controls in readOnly mode and renders trainer card',()=>{
+test('firebaseSettings hides edit/import controls in readOnly mode and does not render trainer clients card',()=>{
   const state={
     connected:true,
     localPending:2,
     accountProfile:{},
     repo:{title:'Khách hàng · dữ liệu UID c1',readOnly:true,s:{auth:{currentUser:{email:'coach@example.com',emailVerified:true}},sessionExpiresAt:Date.now()+86400000}},
   };
-  const html=firebaseSettings({state,profile:{},fmt:v=>String(v??'—'),esc,card,button,heading:()=>'',trainerCard:'<section class="trainer-clients-card"></section>'});
-  assert.match(html,/trainer-clients-card/);
+  const html=firebaseSettings({state,profile:{},fmt:v=>String(v??'—'),esc,card,button,heading:()=>''});
+  assert.doesNotMatch(html,/trainer-clients-card/);
   assert.match(html,/data-action="exit-client-view"/);
   assert.doesNotMatch(html,/data-action="new-profile"/);
   assert.doesNotMatch(html,/id="migration-file"/);
   assert.doesNotMatch(html,/data-action="upload-local"/);
+  const appSource=readFileSync(new URL('../src/app.js',import.meta.url),'utf8');
+  assert.doesNotMatch(appSource,/renderTrainerClientsCard/);
+});
+
+test('renderTrainerClientsNav renders closed trigger and open dropdown with ARIA, clients, active mark, refresh, and exit',()=>{
+  const clients=[
+    {uid:'c1',email:'c1@example.com',display_name:'Client 1'},
+    {uid:'c2',email:'c2@example.com',display_name:''},
+  ];
+  const closed=renderTrainerClientsNav({clients,open:false,currentOwnerUid:'coach-1',viewingClient:false,esc,icon});
+  assert.match(closed,/id="trainer-clients-button"/);
+  assert.match(closed,/DS Học Viên/);
+  assert.match(closed,/data-action="trainer-clients-toggle"/);
+  assert.match(closed,/aria-haspopup="menu"/);
+  assert.match(closed,/aria-expanded="false"/);
+  assert.match(closed,/aria-controls="trainer-clients-menu"/);
+  assert.doesNotMatch(closed,/role="menu"/);
+
+  const openedViewing=renderTrainerClientsNav({clients,open:true,currentOwnerUid:'c1',viewingClient:true,esc,icon});
+  assert.match(openedViewing,/aria-expanded="true"/);
+  assert.match(openedViewing,/is-viewing/);
+  assert.match(openedViewing,/id="trainer-clients-menu"[^>]*role="menu"/);
+  assert.match(openedViewing,/role="menuitem"[^>]*data-action="trainer-refresh-clients"/);
+  assert.match(openedViewing,/role="menuitem"[^>]*class="trainer-clients-item is-active"[^>]*aria-current="true"/);
+  assert.match(openedViewing,/Đang xem/);
+  assert.match(openedViewing,/role="menuitem"[^>]*data-action="trainer-open-client" data-uid="c2" data-email="c2@example\.com" data-name=""/);
+  assert.match(openedViewing,/role="menuitem"[^>]*data-action="exit-client-view"[^>]*>.*Quay về dữ liệu của tôi/);
+
+  const openedOwn=renderTrainerClientsNav({clients,open:true,currentOwnerUid:'coach-1',viewingClient:false,esc,icon});
+  assert.doesNotMatch(openedOwn,/data-action="exit-client-view"/);
+  assert.doesNotMatch(openedOwn,/Đang xem/);
+});
+
+test('renderTrainerClientsMenu handles loading, empty, opening spinner, and escapes untrusted fields',()=>{
+  const loadingHtml=renderTrainerClientsMenu({clients:[],loading:true,esc,icon});
+  assert.match(loadingHtml,/Đang tải danh sách học viên…/);
+  assert.match(loadingHtml,/data-action="trainer-refresh-clients"[^>]*disabled aria-disabled="true" aria-busy="true"/);
+
+  const emptyHtml=renderTrainerClientsMenu({clients:[],loading:false,esc,icon});
+  assert.match(emptyHtml,/Chưa có học viên nào được gán/);
+
+  const openingHtml=renderTrainerClientsMenu({
+    clients:[
+      {uid:'c1',email:'c1@example.com',display_name:'<script>alert(1)</script>'},
+      {uid:'c2',email:'c2@example.com',display_name:'Client 2'},
+    ],
+    openingUid:'c1',
+    viewingClient:true,
+    esc,
+    icon,
+  });
+  assert.doesNotMatch(openingHtml,/<script>/);
+  assert.match(openingHtml,/&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.match(openingHtml,/data-action="trainer-open-client" data-uid="c1"[^>]*disabled aria-disabled="true" aria-busy="true"/);
+  assert.match(openingHtml,/btn-spinner[^>]*><\/span>Đang mở…/);
+  assert.match(openingHtml,/data-action="trainer-open-client" data-uid="c2"[^>]*disabled aria-disabled="true"/);
+  assert.doesNotMatch(openingHtml,/data-uid="c2"[^>]*aria-busy="true"/);
+  assert.match(openingHtml,/data-action="exit-client-view" disabled aria-disabled="true"/);
 });
 
 test('trainer-open-client handler sets 30-day history range and navigates to history',()=>{

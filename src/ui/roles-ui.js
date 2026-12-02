@@ -106,6 +106,71 @@ export function renderTrainerClientsCard({clients=[],loading=false,currentOwnerU
   return card('Học viên của tôi',subtitle,body,tools,'trainer-clients-card');
 }
 
+export function renderTrainerClientsMenu({
+  clients=[],
+  loading=false,
+  currentOwnerUid='',
+  viewingClient=false,
+  openingUid='',
+  esc,
+  icon,
+  menuId='trainer-clients-menu',
+}={}){
+  const hasOpening=Boolean(openingUid);
+  const dis=hasOpening?' disabled aria-disabled="true"':'';
+  const refreshDis=loading||hasOpening?' disabled aria-disabled="true"':'';
+  const countText=loading&&!clients.length?'Đang tải…':`${clients.length} học viên`;
+  const refreshBtn=`<button type="button" role="menuitem" class="trainer-clients-refresh${loading?' is-loading':''}" data-action="trainer-refresh-clients" aria-label="Làm mới danh sách học viên"${refreshDis}${loading?' aria-busy="true"':''}>${loading?'<span class="btn-spinner" aria-hidden="true"></span>':icon('refresh')}<span>Làm mới</span></button>`;
+  const head=`<div class="trainer-clients-head"><div class="trainer-clients-head-text"><strong>Học viên của tôi</strong><small>${esc(countText)}</small></div>${refreshBtn}</div>`;
+
+  let listHtml='';
+  if(loading&&!clients.length){
+    listHtml='<p class="trainer-clients-empty" role="status">Đang tải danh sách học viên…</p>';
+  }else if(!clients.length){
+    listHtml='<p class="trainer-clients-empty">Chưa có học viên nào được gán cho bạn. Liên hệ quản trị viên để gán học viên.</p>';
+  }else{
+    listHtml=`<div class="trainer-clients-list" role="none">${clients.map(c=>{
+      const activeClient=Boolean(currentOwnerUid&&c.uid===currentOwnerUid);
+      const isOpening=Boolean(openingUid&&openingUid===c.uid);
+      const label=c.display_name||c.email||c.uid;
+      const sub=c.display_name&&c.email?c.email:`UID: ${c.uid}`;
+      if(activeClient){
+        return `<button type="button" role="menuitem" class="trainer-clients-item is-active" data-action="trainer-clients-close" aria-current="true"${dis}><span class="trainer-clients-info"><strong>${esc(label)}</strong><small>${esc(sub)}</small></span><span class="chip trainer-clients-active-chip">Đang xem</span></button>`;
+      }
+      const busyAttr=isOpening?' aria-busy="true"':'';
+      const right=isOpening?'<span class="trainer-clients-status"><span class="btn-spinner" aria-hidden="true"></span>Đang mở…</span>':'';
+      return `<button type="button" role="menuitem" class="trainer-clients-item${isOpening?' is-loading':''}" data-action="trainer-open-client" data-uid="${esc(c.uid)}" data-email="${esc(c.email||'')}" data-name="${esc(c.display_name||'')}"${dis}${busyAttr}><span class="trainer-clients-info"><strong>${esc(label)}</strong><small>${esc(sub)}</small></span>${right}</button>`;
+    }).join('')}</div>`;
+  }
+
+  const exitSection=viewingClient
+    ?`<div class="trainer-clients-sep" role="separator"></div><button type="button" role="menuitem" class="trainer-clients-exit" data-action="exit-client-view"${dis}>${icon('arrow')}<span>Quay về dữ liệu của tôi</span></button>`
+    :'';
+
+  return `<div id="${esc(menuId)}" class="trainer-clients-menu" role="menu" aria-label="Danh sách học viên">${head}${listHtml}${exitSection}</div>`;
+}
+
+export function renderTrainerClientsNav({
+  clients=[],
+  loading=false,
+  open=false,
+  currentOwnerUid='',
+  viewingClient=false,
+  openingUid='',
+  esc,
+  icon,
+  buttonId='trainer-clients-button',
+  menuId='trainer-clients-menu',
+  triggerClass='nav-link trainer-nav-trigger',
+  textClass='nav-text',
+}={}){
+  const activeCls=open?' active':'';
+  const viewingCls=viewingClient?' is-viewing':'';
+  const trigger=`<button type="button" id="${esc(buttonId)}" class="${esc(triggerClass)}${viewingCls}${activeCls}" data-action="trainer-clients-toggle" aria-haspopup="menu" aria-expanded="${open}" aria-controls="${esc(menuId)}" title="DS Học Viên">${icon('users')}<span class="${esc(textClass)}">DS Học Viên</span><span class="trainer-nav-caret" aria-hidden="true">${icon('chevron')}</span></button>`;
+  const menu=open?renderTrainerClientsMenu({clients,loading,currentOwnerUid,viewingClient,openingUid,esc,icon,menuId}):'';
+  return trigger+menu;
+}
+
 export function renderAdminUsersList({users=[],currentUid='',canManageRoles=false,openingUid='',esc,button}){
   const trainers=users.filter(u=>u.role==='trainer');
   const hasOpening=Boolean(openingUid);
