@@ -4,7 +4,7 @@ import {installDialogViewport} from './ui/dialog-viewport.js';
 import {walkingSettings,applyWalkingSettings,isWalking} from './core/walking.js';
 import {estimateWorkoutBatch,workoutWeight} from './core/workout-kcal.js';
 import {DASHBOARD_DAYS,macroProgress,energyDays,dashboardDay,chooseDashboardDate,renderMacroDials,renderEnergyChart,renderEnergyChartCompact,updateCompactChartSelection,renderWorkoutInsight,previousSessionIndex,focusEnergyChart,energyHero,renderEnergyHero} from './ui/dashboard.js';
-import {notesForDate,notesForTarget,upcomingNotes,renderDayNotesCard,renderUpcomingNotesCard,renderLogNotes,renderTrainerClientsNav,renderAdminUsersList,formatClientLoadProgress,renderClientLoadOverlay} from './ui/roles-ui.js';
+import {notesForDate,notesForTarget,upcomingNotes,renderDayNotesCard,renderUpcomingNotesCard,renderLogNotes,renderTrainerClientsMenu,renderTrainerClientsNav,renderAdminUsersList,formatClientLoadProgress,renderClientLoadOverlay} from './ui/roles-ui.js';
 import {notesSeenKey,readNotesSeen,writeNotesSeen,isNoteUnread,countUnreadNotes,unreadNoteIds,latestNoteTimestamp,groupClientNotes,formatBadgeCount,canEnterToSend,trainerComposerHint,shouldSubmitOnEnter,renderNotesFabButton,renderTrainerNotesHistory,renderTrainerNotesPanel,renderClientNotesPanel} from './ui/notes-fab.js';
 import {isProfileSkipped,markProfileSkipped,clearProfileSkip,canChooseOwnRole,canSwitchOwnRoleInSettings,resolveOnboardingStep,defaultOnboardingRole,roleSwitchConfirmCopy,PROFILE_DEMO_STEPS,PAUSE_SVG,PLAY_SVG,createOnboardingDemoPlayer,renderRoleStep,renderProfileStep,renderProfileReminder,renderSettingsRoleCard} from './ui/onboarding.js';
 import {accessStage,SESSION_MS,sessionValid,verifySession,profileDetails,profileComplete,validatePersonalProfile,estimateEnergy,estimateMacroTargets,suggestMacroGoal,currentNutritionTargets} from './data/access.js';
@@ -127,7 +127,7 @@ function floatingLogActions(type='both'){
 
 function card(title,subtitle,body,tools='',cls=''){return `<section class="card ${cls}"><div class="card-head"><div><h2>${title}</h2>${subtitle?`<p class="card-sub">${subtitle}</p>`:''}</div>${tools}</div>${body}</section>`;}
 // Floating account avatar (Google photo or initials in a blue/amber brand ring) and its menu.
-let accountHtml='',trainerNavHtml='',phoneTrainerHtml='';
+let accountHtml='',trainerNavMenuHtml='',phoneTrainerMenuHtml='',trainerClientsPendingFocus='none';
 function accountUser(){const u=state.repo?.s.auth.currentUser||state.retrySession?.service.auth.currentUser;if(u)return {name:u.displayName||'',email:u.email||'',photo:u.photoURL||''};return state.cached?.user||null;}
 function renderAccount(mode){
   const el=$('#account');if(!el)return;
@@ -153,27 +153,72 @@ function closeAccount(){if(state.accountOpen){state.accountOpen=false;renderChro
 function trainerClientsTrigger(){
   return phoneChart.matches?$('#phone-trainer-clients-button'):$('#trainer-clients-button');
 }
+function trainerClientsMenuEl(){
+  return phoneChart.matches?$('#phone-trainer-clients-menu'):$('#trainer-clients-menu');
+}
+function trainerClientsMenuItems(){
+  const menu=trainerClientsMenuEl();
+  return menu?[...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')]:[];
+}
+function focusTrainerClientsMenuItem(target='first'){
+  const items=trainerClientsMenuItems();
+  if(!items.length)return false;
+  (target==='last'?items.at(-1):items[0])?.focus({preventScroll:true});
+  return true;
+}
 function openTrainerClients({focus='none'}={}){
   if(!canUseTrainerClients())return;
   if(state.accountOpen)state.accountOpen=false;
   if(notesFabOpen)closeNotesFab({restoreFocus:false});
   state.trainerClientsOpen=true;
+  trainerClientsPendingFocus=focus;
   if(!state.trainerClientsLoaded&&!state.trainerClientsLoading)void loadTrainerClients();
   renderChrome();
-  if(focus!=='none'){
-    const items=[...document.querySelectorAll('.trainer-clients-menu [role="menuitem"]:not(:disabled)')];
-    (focus==='last'?items.at(-1):items[0])?.focus({preventScroll:true});
-  }
 }
 function closeTrainerClients({restoreFocus=false}={}){
+  trainerClientsPendingFocus='none';
   if(!state.trainerClientsOpen)return;
   state.trainerClientsOpen=false;
   renderChrome();
   if(restoreFocus)trainerClientsTrigger()?.focus({preventScroll:true});
 }
+function syncTrainerClientsHost(host,common,opts,cachedMenuHtml){
+  if(!host)return {menuHtml:cachedMenuHtml,hadFocus:false,activeAction:'',activeUid:''};
+  if(!common){
+    if(host.innerHTML)host.innerHTML='';
+    return {menuHtml:'',hadFocus:false,activeAction:'',activeUid:''};
+  }
+  let trigger=host.querySelector(`#${opts.buttonId}`);
+  if(!trigger){
+    host.innerHTML=renderTrainerClientsNav({...common,...opts,open:false});
+    trigger=host.querySelector(`#${opts.buttonId}`);
+    cachedMenuHtml='';
+  }
+  trigger?.classList.toggle('active',opts.open);
+  trigger?.classList.toggle('is-viewing',common.viewingClient);
+  trigger?.setAttribute('aria-expanded',String(opts.open));
+  const menuEl=host.querySelector(`#${opts.menuId}`);
+  if(!opts.open){
+    const hadFocus=Boolean(menuEl&&menuEl.contains(document.activeElement));
+    menuEl?.remove();
+    return {menuHtml:'',hadFocus,activeAction:'',activeUid:''};
+  }
+  const nextMenuHtml=renderTrainerClientsMenu({...common,menuId:opts.menuId});
+  if(menuEl&&nextMenuHtml===cachedMenuHtml){
+    return {menuHtml:cachedMenuHtml,hadFocus:false,activeAction:'',activeUid:''};
+  }
+  const activeEl=document.activeElement;
+  const hadFocus=Boolean(menuEl&&menuEl.contains(activeEl));
+  const activeAction=hadFocus?(activeEl?.dataset?.action||''):'';
+  const activeUid=hadFocus?(activeEl?.dataset?.uid||''):'';
+  if(menuEl)menuEl.outerHTML=nextMenuHtml;
+  else trigger?.insertAdjacentHTML('afterend',nextMenuHtml);
+  return {menuHtml:nextMenuHtml,hadFocus,activeAction,activeUid};
+}
 function renderTrainerClientsChrome(){
   const enabled=canUseTrainerClients();
   if(!enabled&&state.trainerClientsOpen)state.trainerClientsOpen=false;
+  if(!state.trainerClientsOpen)trainerClientsPendingFocus='none';
   const common=enabled?{
     clients:state.trainerClients,
     loading:Boolean(state.trainerClientsLoading),
@@ -183,36 +228,54 @@ function renderTrainerClientsChrome(){
     esc,
     icon,
   }:null;
-  const navHost=$('#trainer-nav');
-  if(navHost){
-    const html=enabled?renderTrainerClientsNav({
-      ...common,
-      open:state.trainerClientsOpen&&!phoneChart.matches,
-      buttonId:'trainer-clients-button',
-      menuId:'trainer-clients-menu',
-      triggerClass:'nav-link trainer-nav-trigger',
-      textClass:'nav-text',
-    }):'';
-    if(html!==trainerNavHtml){navHost.innerHTML=html;trainerNavHtml=html;}
+  const navSync=syncTrainerClientsHost($('#trainer-nav'),common,{
+    open:state.trainerClientsOpen&&!phoneChart.matches,
+    buttonId:'trainer-clients-button',
+    menuId:'trainer-clients-menu',
+    triggerClass:'nav-link trainer-nav-trigger',
+    textClass:'nav-text',
+  },trainerNavMenuHtml);
+  trainerNavMenuHtml=navSync.menuHtml;
+  const phoneSync=syncTrainerClientsHost($('#phone-trainer-clients'),common,{
+    open:state.trainerClientsOpen&&phoneChart.matches,
+    buttonId:'phone-trainer-clients-button',
+    menuId:'phone-trainer-clients-menu',
+    triggerClass:'phone-trainer-trigger',
+    textClass:'phone-trainer-label',
+  },phoneTrainerMenuHtml);
+  phoneTrainerMenuHtml=phoneSync.menuHtml;
+  if(!state.trainerClientsOpen||document.querySelector('dialog[open]'))return;
+  const trigger=trainerClientsTrigger(),menu=trainerClientsMenuEl(),activeEl=document.activeElement;
+  const inControl=Boolean((trigger&&activeEl===trigger)||(menu&&menu.contains(activeEl)));
+  const lostFocus=!activeEl||activeEl===document.body||activeEl===document.documentElement;
+  const hadMenuFocus=navSync.hadFocus||phoneSync.hadFocus;
+  if(trainerClientsPendingFocus!=='none'){
+    if(inControl||lostFocus||hadMenuFocus){
+      if(!state.trainerClientsLoading){
+        const focused=focusTrainerClientsMenuItem(trainerClientsPendingFocus);
+        trainerClientsPendingFocus='none';
+        if(!focused)trigger?.focus({preventScroll:true});
+      }else if(!inControl){
+        trigger?.focus({preventScroll:true});
+      }
+    }else{
+      trainerClientsPendingFocus='none';
+    }
+    return;
   }
-  const phoneHost=$('#phone-trainer-clients');
-  if(phoneHost){
-    const html=enabled?renderTrainerClientsNav({
-      ...common,
-      open:state.trainerClientsOpen&&phoneChart.matches,
-      buttonId:'phone-trainer-clients-button',
-      menuId:'phone-trainer-clients-menu',
-      triggerClass:'phone-trainer-trigger',
-      textClass:'phone-trainer-label',
-    }):'';
-    if(html!==phoneTrainerHtml){phoneHost.innerHTML=html;phoneTrainerHtml=html;}
+  if(hadMenuFocus&&!inControl){
+    const activeAction=navSync.hadFocus?navSync.activeAction:phoneSync.activeAction;
+    const activeUid=navSync.hadFocus?navSync.activeUid:phoneSync.activeUid;
+    const sameItem=menu&&activeAction?[...menu.querySelectorAll('[role="menuitem"]:not(:disabled)')].find(el=>el.dataset.action===activeAction&&(!activeUid||el.dataset.uid===activeUid)):null;
+    if(sameItem)sameItem.focus({preventScroll:true});
+    else if(!focusTrainerClientsMenuItem('first'))trigger?.focus({preventScroll:true});
   }
 }
 function renderChrome(){
   // Build the nav links once and only flip the active state afterwards. Replacing them on every
   // render (live-sync ticks right after a save + toast) swallowed taps on phones.
   const navEl=$('#navigation'),visibleNav=nav.filter(n=>n[0]!=='archive'),navKey=visibleNav.map(n=>n[0]).join();
-  if(navEl.dataset.key!==navKey){navEl.innerHTML=visibleNav.map(([id,ico,label])=>`<a href="#${id}" class="nav-link" data-route="${id}" title="${label}">${icon(ico)}<span class="nav-text">${label}</span></a>`).join('')+'<div id="trainer-nav" class="trainer-nav"></div>';navEl.dataset.key=navKey;trainerNavHtml='';}
+  if(navEl.dataset.key!==navKey){navEl.innerHTML=visibleNav.map(([id,ico,label])=>`<a href="#${id}" class="nav-link" data-route="${id}" title="${label}">${icon(ico)}<span class="nav-text">${label}</span></a>`).join('')+'<div id="trainer-nav" class="trainer-nav"></div>';navEl.dataset.key=navKey;trainerNavMenuHtml='';}
   for(const link of navEl.querySelectorAll('.nav-link[data-route]')){const on=link.dataset.route===route();link.classList.toggle('active',on);if(on)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');}
   renderTrainerClientsChrome();
   const mode=state.cached&&!state.initialized?(state.connectionError?'Dữ liệu đã lưu · chưa kết nối':'Đang đồng bộ…'):state.mode==='demo'?'Dữ liệu mẫu':state.mode==='local'?'Trên thiết bị':state.connected?(state.initialized?backendName()+' · tự đồng bộ':backendName()+' · chờ kết nối'):state.authRestoring?'Đang khôi phục…':'Chưa đăng nhập';
@@ -1050,7 +1113,7 @@ function ensureDashboardRange(){const t=state.dashboardDate||today();return ensu
 async function exportData(){if(state.repo?.loadAll){const repo=state.repo,all=await repo.loadAll();if(state.repo===repo)state.data=all;}const data=Object.fromEntries(Object.keys(SCHEMAS).map(t=>[t,state.data[t].map(r=>cleanRecord(t,r))]));data.Archive=(state.data.Archive||[]).map(r=>cleanRecord('Archive',r));const blob=new Blob([JSON.stringify({app:'GymBro Web',version:2,mode:state.mode,exported_at:new Date().toISOString(),timezone:'Asia/Ho_Chi_Minh',data},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='gymbro-'+state.mode+'-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
 const READ_ONLY_SAFE_ACTIONS=new Set(['retry-connect','firebase-login','firebase-login-anyway','copy-link','disconnect','close-editor','cancel-confirm','chart-day','week-prev','week-next','week-today','cal-prev','cal-next','cal-today','cal-day','cal-log','account-view','account-settings','account-admin','account-refresh','account-switch','account-add','account-forget','dashboard-shift','dashboard-today','dashboard-pick-date','day-prev','day-next','view-workout-day','export','trainer-clients-toggle','trainer-clients-close','trainer-refresh-clients','trainer-open-client','exit-client-view','note-open','note-edit','note-delete','note-cancel','notes-fab-toggle','notes-fab-close','notes-fab-jump','onboard-select-role','onboard-back-role','onboard-skip-profile','onboard-demo-step','onboard-demo-toggle','onboard-demo-replay']);
-async function action(el){const a=el.dataset.action;if(el.closest('.account-menu')&&!['account-switch','account-add','account-forget'].includes(a))state.accountOpen=false;if(state.busy&&!['cancel-confirm','notes-fab-close'].includes(a))return;if(['local','demo'].includes(a))throw Error('Cần đăng nhập Firebase để sử dụng.');if(!READ_ONLY_SAFE_ACTIONS.has(a)){if(!writable({profile:['new-profile','estimate-energy','admin-refresh','admin-owner','onboard-confirm-role','settings-switch-role'].includes(a)||el.closest('#entry-form')&&editorContext?.table==='WebProfile'}))return;}
+async function action(el,e){const a=el.dataset.action;if(el.closest('.account-menu')&&!['account-switch','account-add','account-forget'].includes(a))state.accountOpen=false;if(state.busy&&!['cancel-confirm','notes-fab-close'].includes(a))return;if(['local','demo'].includes(a))throw Error('Cần đăng nhập Firebase để sử dụng.');if(!READ_ONLY_SAFE_ACTIONS.has(a)){if(!writable({profile:['new-profile','estimate-energy','admin-refresh','admin-owner','onboard-confirm-role','settings-switch-role'].includes(a)||el.closest('#entry-form')&&editorContext?.table==='WebProfile'}))return;}
   if(a==='onboard-select-role'){
     state.onboardingRole=el.dataset.role==='trainer'?'trainer':'client';
     onboardingRoleError='';
@@ -1116,7 +1179,7 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
   if(a==='note-open')return openNoteDialog({date:el.dataset.date||state.date||today(),target_kind:el.dataset.targetKind||'',target_id:el.dataset.targetId||''});
   if(a==='note-edit'){const note=active(state.data.CoachNotes||[]).find(n=>n.id===el.dataset.id);if(!note||!canEditNote(note))return toast('Chỉ được sửa nhận xét do bạn viết.',true);return openNoteDialog({note});}
   if(a==='note-delete')return deleteCoachNote(el.dataset.id);
-  if(a==='trainer-clients-toggle')return state.trainerClientsOpen?closeTrainerClients():openTrainerClients();
+  if(a==='trainer-clients-toggle'){const kb=e?.detail===0;return state.trainerClientsOpen?closeTrainerClients({restoreFocus:kb}):openTrainerClients({focus:kb?'first':'none'});}
   if(a==='trainer-clients-close')return closeTrainerClients({restoreFocus:true});
   if(a==='trainer-refresh-clients')return loadTrainerClients({force:true});
   if(a==='trainer-open-client'){
@@ -1147,7 +1210,7 @@ async function action(el){const a=el.dataset.action;if(el.closest('.account-menu
     }
     return;
   }
-  if(a==='exit-client-view'){if(!isReadOnly())return;state.trainerClientsOpen=false;state.busy=true;try{await switchToOwnRepo();}finally{state.busy=false;}return;}
+  if(a==='exit-client-view'){if(!isReadOnly())return;closeTrainerClients();state.busy=true;try{await switchToOwnRepo();}finally{state.busy=false;}return;}
   if(a==='copy-link'){const url=appLink();try{await navigator.clipboard.writeText(url);toast('Đã sao chép liên kết. Dán vào trình duyệt để mở GymBro.');}catch{window.prompt('Sao chép liên kết này:',url);}return;}
   if(a==='firebase-login-anyway')return connect({force:true});
   if(a==='account-view'||a==='account-settings'){closeAccount();if(route()==='settings')return render();location.hash='settings';return;}
@@ -1288,7 +1351,7 @@ document.addEventListener('pointerover',e=>preloadForTarget(e.target),{passive:t
 document.addEventListener('focusin',e=>preloadForTarget(e.target));
 document.addEventListener('click',e=>{
   const el=e.target.closest('[data-action]');
-  if(el){e.preventDefault();Promise.resolve(action(el)).catch(err=>toast(err.message,true));return;}
+  if(el){e.preventDefault();Promise.resolve(action(el,e)).catch(err=>toast(err.message,true));return;}
   if(!quickInstance){
     const qEl=e.target.closest('[data-quick]');
     if(qEl){e.preventDefault();getQuick().then(q=>q.trigger(qEl)).catch(err=>toast(err.message,true));}
@@ -1402,17 +1465,15 @@ document.addEventListener('keydown',e=>{
   const trainerBtn=e.target.closest?.('#trainer-clients-button,#phone-trainer-clients-button');
   if(trainerBtn&&(e.key==='ArrowDown'||e.key==='ArrowUp')){
     e.preventDefault();
-    if(!state.trainerClientsOpen)openTrainerClients({focus:e.key==='ArrowUp'?'last':'first'});
-    else{
-      const items=[...document.querySelectorAll('.trainer-clients-menu [role="menuitem"]:not(:disabled)')];
-      (e.key==='ArrowUp'?items.at(-1):items[0])?.focus({preventScroll:true});
-    }
+    const target=e.key==='ArrowUp'?'last':'first';
+    if(!state.trainerClientsOpen)openTrainerClients({focus:target});
+    else if(!focusTrainerClientsMenuItem(target)&&state.trainerClientsLoading)trainerClientsPendingFocus=target;
     return;
   }
   if(state.trainerClientsOpen&&!document.querySelector('dialog[open]')){
     if(e.key==='Escape'){e.preventDefault();closeTrainerClients({restoreFocus:true});return;}
     if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)&&e.target.closest?.('.trainer-clients-menu')){
-      const items=[...document.querySelectorAll('.trainer-clients-menu [role="menuitem"]:not(:disabled)')];
+      const items=trainerClientsMenuItems();
       if(items.length){
         e.preventDefault();
         const idx=items.indexOf(document.activeElement);
