@@ -127,7 +127,6 @@ const CHECK_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 const COPY_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 8V3H3v13h5"/></svg>';
 const PHOTO_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m21 16-5-5-6 6-3-3-4 4"/></svg>';
 const CHAT_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>';
-const GROQ_SPARKLE_SVG='<svg class="groq-sparkle" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path class="sparkle-main" d="M10 2.5L11.9 8.1L17.5 10L11.9 11.9L10 17.5L8.1 11.9L2.5 10L8.1 8.1Z"/><path class="sparkle-sub" d="M18 13.5L19.1 16.4L22 17.5L19.1 18.6L18 21.5L16.9 18.6L14 17.5L16.9 16.4Z"/></svg>';
 
 export function createQuickUI(env){
   const {getState,esc,fmt,icon,toast,writable,reload,render,saveMessage}=env,$=s=>document.querySelector(s);
@@ -338,7 +337,7 @@ export function createQuickUI(env){
     if(!rows.length){toast(type==='meals'?'Không có món cần ước tính: các món đã đủ kcal và P/C/F, hoặc ngày này chưa có món.':'Lưu nhật ký trước khi xuất prompt.');return;}
     if(type==='meals'&&!opts.skipHelp&&!helpSeenInSession&&shouldAutoShowHelp(readStorage())){markHelpSeen();return showEstimateHelp({from:'start',onlyId});}
     let old=null;try{old=JSON.parse(sessionStorage.getItem(requestKey(type))||'null');}catch{}
-    estimate={type,scope:scope(),date:s.date,rows,photos:[],files:[],q:(type!=='meals'||old?.missingOnly===true)&&old?.date===s.date&&old?.scope===scope()&&old.items?.length===rows.length&&old.items.every(x=>rows.some(r=>r.id===x.id))?old:null,text:'',result:null,sessionMinutes:old?.sessionMinutes??'',photoError:'',groqExercises:new Map()};
+    estimate={type,scope:scope(),date:s.date,rows,photos:[],files:[],q:(type!=='meals'||old?.missingOnly===true)&&old?.date===s.date&&old?.scope===scope()&&old.items?.length===rows.length&&old.items.every(x=>rows.some(r=>r.id===x.id))?old:null,text:'',result:null,sessionMinutes:old?.sessionMinutes??'',photoError:'',groqExercises:new Map(),groqMode:false,groqNote:''};
     try{const saved=JSON.parse(sessionStorage.getItem(requestKey(type)+'.result')||'null');if(estimate.q&&saved?.request_id===estimate.q.request_id)estimate.text=String(saved.text||'');}catch{}
     ctx={view:'estimate'};drawEstimate();
     if(estimate.q&&type==='meals'){const e=estimate,loaded=await loadEstimatePhotos(e,s.repo);if(estimate!==e||!['estimate','estimate-help'].includes(ctx?.view)||!dialog.open)return;Object.assign(e,loaded);drawEstimate();}
@@ -350,17 +349,23 @@ export function createQuickUI(env){
     return overrides;
   }
   function renderUnknownExercises(){
-    if(!canGroqExercise()||estimate?.type!=='workouts')return '';
+    if(!canGroqExercise()||estimate?.type!=='workouts'||!estimate?.groqMode)return '';
+    if(estimate.groqNote)return `<p class="form-note groq-workout-note" role="status">${esc(estimate.groqNote)}</p>`;
     const lib=exerciseLib(),unknown=estimate.rows.filter(r=>isUnknownExercise(r,lib));
     if(!unknown.length)return '';
+    const anyLoading=[...(estimate.groqExercises?.values()||[])].some(x=>x?.loading);
     const items=unknown.map(row=>{
       const st=estimate.groqExercises?.get(row.id);
-      const buttonHtml=st?.loading
-        ?`<button type="button" class="button small groq-estimate-button" data-quick="estimate-exercise-groq" data-id="${esc(row.id)}" disabled><span class="btn-spinner" aria-hidden="true"></span><span>Đang ước tính…</span></button>`
-        :`<button type="button" class="button small groq-estimate-button" data-quick="estimate-exercise-groq" data-id="${esc(row.id)}">${GROQ_SPARKLE_SVG}<span>Ước tính với Groq</span></button>`;
+      const controlHtml=st?.loading
+        ?`<span class="unknown-exercise-status" role="status"><span class="btn-spinner" aria-hidden="true"></span><span>Đang ước tính…</span></span>`
+        :st?.error
+          ?`<button type="button" class="button small" data-quick="estimate-exercise-groq" data-id="${esc(row.id)}"${anyLoading?' disabled':''}>Thử lại</button>`
+          :anyLoading&&!st?.result
+            ?`<span class="unknown-exercise-status subtle">Đang chờ…</span>`
+            :'';
       const resultHtml=st?.result?`<div class="unknown-exercise-result"><p class="unknown-exercise-meta"><strong>${esc(KINDS[st.result.kind]||st.result.kind)}</strong> · ${fmt(st.result.met,1)} MET${st.result.kind!=='cardio'&&num(st.result.minutes_per_set)!==null?` · ${fmt(st.result.minutes_per_set,1)} phút/set`:''}</p>${st.result.note?`<p class="form-note unknown-exercise-note">${esc(st.result.note)}</p>`:''}<label class="checkbox-label unknown-exercise-save"><input type="checkbox" data-exercise-save="${esc(row.id)}" ${st.saveToLibrary?'checked':''}>Thêm vào danh sách bài tập để dùng lại</label></div>`:'';
       const errHtml=st?.error?`<p class="form-error unknown-exercise-error" role="alert">${esc(st.error)}</p>`:'';
-      return `<div class="unknown-exercise-item"><div class="unknown-exercise-head"><div><strong>${esc(row.exercise)}</strong><small>${esc(KINDS[row.kind]||row.kind)}</small></div>${buttonHtml}</div>${errHtml}${resultHtml}</div>`;
+      return `<div class="unknown-exercise-item"><div class="unknown-exercise-head"><div><strong>${esc(row.exercise)}</strong><small>${esc(KINDS[row.kind]||row.kind)}</small></div>${controlHtml}</div>${errHtml}${resultHtml}</div>`;
     }).join('');
     return `<section class="unknown-exercises" aria-label="Bài chưa có trong danh sách"><p class="section-label">Bài chưa có trong danh sách</p>${items}</section>`;
   }
@@ -396,11 +401,8 @@ export function createQuickUI(env){
     e.text=JSON.stringify({app:'GymBro',version:1,request_id:e.q.request_id,date:e.date,kind:'workouts',items:calculated.map(r=>({id:r.id,kcal_burned:num(r.kcal_burned_est),notes:r.kcal_estimation_notes}))});
     e.result=parseEstimate(e.text,e.q,rows,e.scope);storeRequest(e.q);rememberEstimate();drawEstimate();
   }
-  async function estimateExerciseWithGroq(id){
-    if(!canGroqExercise()||estimate?.type!=='workouts')return;
-    const e=estimate,row=e.rows.find(r=>r.id===id);
-    if(!row)return;
-    const prev=e.groqExercises.get(id);
+  async function runGroqExercise(e,row,{recalculate=true}={}){
+    const id=row.id,prev=e.groqExercises.get(id);
     if(prev?.loading)return;
     e.sessionMinutes=$('#session-minutes')?.value??e.sessionMinutes??'';
     e.groqExercises.set(id,{loading:true,result:prev?.result||null,saveToLibrary:prev?.saveToLibrary??true,error:''});
@@ -410,13 +412,46 @@ export function createQuickUI(env){
       if(estimate!==e||!dialog.open)return;
       scopeGuard(e.scope);
       e.groqExercises.set(id,{loading:false,result,saveToLibrary:true,error:''});
-      try{await calculateWorkout();}catch(calcErr){if(estimate===e&&dialog.open){drawEstimate();error(calcErr);}}
+      if(recalculate){
+        try{await calculateWorkout();}catch(calcErr){if(estimate===e&&dialog.open){drawEstimate();error(calcErr);}}
+      }else{
+        drawEstimate();
+      }
     }catch(err){
       if(estimate!==e||!dialog.open)return;
       const msg=quotaMessage(err)||err.message||String(err);
       e.groqExercises.set(id,{loading:false,result:prev?.result||null,saveToLibrary:prev?.saveToLibrary??true,error:msg});
       drawEstimate();
     }
+  }
+  async function estimateExerciseWithGroq(id){
+    if(!canGroqExercise()||estimate?.type!=='workouts'||!estimate?.groqMode)return;
+    const e=estimate,row=e.rows.find(r=>r.id===id);
+    if(!row)return;
+    return runGroqExercise(e,row,{recalculate:true});
+  }
+  async function openWorkoutEstimateWithGroq(){
+    if(readOnly()||!writable()||!canGroqExercise())return;
+    rememberCompose();schedulePersistEstimate.flush();
+    const s=getState(),rows=active(s.data.WebWorkouts).filter(r=>r.date===s.date&&r.kind!=='rest');
+    if(!rows.length){toast('Lưu nhật ký trước khi xuất prompt.');return;}
+    let old=null;try{old=JSON.parse(sessionStorage.getItem(requestKey('workouts'))||'null');}catch{}
+    const e={type:'workouts',scope:scope(),date:s.date,rows,photos:[],files:[],q:old?.date===s.date&&old?.scope===scope()&&old.items?.length===rows.length&&old.items.every(x=>rows.some(r=>r.id===x.id))?old:null,text:'',result:null,sessionMinutes:old?.sessionMinutes??'',photoError:'',groqExercises:new Map(),groqMode:true,groqNote:''};
+    estimate=e;ctx={view:'estimate'};
+    const lib=exerciseLib(),unknown=e.rows.filter(r=>isUnknownExercise(r,lib));
+    if(!unknown.length){
+      e.groqNote='Tất cả bài đã có trong danh sách, không cần Groq.';
+      drawEstimate();
+      try{await calculateWorkout();}catch(calcErr){if(estimate===e&&dialog.open){drawEstimate();error(calcErr);}}
+      return;
+    }
+    drawEstimate();
+    for(const row of unknown){
+      if(estimate!==e||!dialog.open)return;
+      await runGroqExercise(e,row,{recalculate:false});
+    }
+    if(estimate!==e||!dialog.open)return;
+    try{await calculateWorkout();}catch(calcErr){if(estimate===e&&dialog.open){drawEstimate();error(calcErr);}}
   }
   async function openEstimateWithGroq(){
     if(readOnly()||!writable())return;
@@ -595,6 +630,7 @@ export function createQuickUI(env){
     if(a==='unlink-photo'){scopeGuard(ctx.scope);const id=ctx.photos[Number(el.dataset.index)].id,r={...ctx.record,photo_ids:ctx.record.photo_ids.filter(x=>x!==id),updated_at:new Date().toISOString(),_originalUpdatedAt:ctx.record.updated_at};await getState().repo.saveMany('WebMeals',[r]);await reload();render();ctx.record=getState().data.WebMeals.find(x=>x.id===r.id);ctx.photos=ctx.photos.filter(p=>p.id!==id);return drawPhotos();}
     if(a==='estimate-meals'||a==='estimate-workouts')return openEstimate(a==='estimate-meals'?'meals':'workouts',el.dataset.id||null);
     if(a==='estimate-meals-groq')return openEstimateWithGroq();
+    if(a==='estimate-workouts-groq')return openWorkoutEstimateWithGroq();
     if(a==='estimate-exercise-groq')return estimateExerciseWithGroq(el.dataset.id);
     if(a==='demo-step'){demoPlayer?.goTo(Number(el.dataset.step));return;}
     if(a==='demo-toggle'){if(demoPlayer)demoPlayer.state().playing?demoPlayer.pause():demoPlayer.play();return;}
@@ -645,5 +681,5 @@ export function createQuickUI(env){
   }
   const cleanup=()=>{purgeMemoryPhotos();purgeLocalPhotoCache().catch(()=>{});};
   cleanup();setInterval(cleanup,60*1000);document.addEventListener('visibilitychange',()=>{if(document.hidden)flushDrafts();else cleanup();});
-  return {open,openEstimate,openEstimateWithGroq,showLibrary,showPhotos,trigger,reset};
+  return {open,openEstimate,openEstimateWithGroq,openWorkoutEstimateWithGroq,showLibrary,showPhotos,trigger,reset};
 }
