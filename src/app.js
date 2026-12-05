@@ -19,6 +19,7 @@ import {watchForUpdates} from './ui/update-check.js';
 import {readSnapshot,writeSnapshot,clearSnapshot} from './data/snapshot.js';
 import {rememberAccount,listAccounts,forgetAccount} from './data/accounts.js';
 import {renderAccountMenu,renderRememberedAccountsCard} from './ui/account-menu.js';
+import {canViewCoachPlan,renderCoachPlanPage,validCoachDate} from './ui/coach-plan.js';
 import {createBootTiming} from './ui/boot-timing.js';
 import {inAppBrowser,platformOf,externalOpenUrl} from './ui/inapp.js';
 const boot=createBootTiming();
@@ -114,7 +115,8 @@ function clearClientLoad(token){
   const host=$('#client-load-ui');
   if(host)host.innerHTML='';
 }
-function route(){if(location.hash==='#admin'&&state.connected&&isAdmin(state.repo?.s.auth.currentUser))return 'admin';return nav.some(n=>n[0]===location.hash.slice(1))?location.hash.slice(1):'dashboard';}
+function coachPlanAllowed(){const repo=state.repo,u=repo?.s?.auth?.currentUser;return canViewCoachPlan({email:u?.email,emailVerified:u?.emailVerified,uid:repo?.uid,ownerUid:repo?.ownerUid,connected:state.connected&&!isReadOnly(),hasApi:typeof repo?.loadCoachPlan==='function'&&typeof repo?.saveCoachPlan==='function'});}
+function route(){if(location.hash==='#coach-plan'&&coachPlanAllowed())return 'coach-plan';if(location.hash==='#admin'&&state.connected&&isAdmin(state.repo?.s.auth.currentUser))return 'admin';return nav.some(n=>n[0]===location.hash.slice(1))?location.hash.slice(1):'dashboard';}
 function remember(){try{preferences=rememberRepoMode(localStorage,STORE,preferences,state.mode==='demo'?'local':state.mode);}catch{toast('Không lưu được cài đặt trên thiết bị.',true);}}
 function setRepo(mode){if(mode!=='firebase')throw Error('Cần đăng nhập Firebase; không hỗ trợ ghi nhật ký local.');liveSync.stop();resumeRetry.reset();state.retrySession=null;clearTimeout(expiryTimer);state.mode=mode;state.localPending=0;state.connected=false;state.repo=mode==='firebase'?null:new LocalRepository(localStorage,mode==='demo'?'gymbro.v1.demo':'gymbro.v1.local');remember();}
 function filtered(table,from,to=from){return active(state.data[table]).filter(r=>r.date>=from&&r.date<=to);}
@@ -141,6 +143,7 @@ function renderAccount(mode){
     signed,
     open,
     admin,
+    coachPlan:coachPlanAllowed(),
     readOnly:ro,
     accounts:listAccounts(localStorage),
     switchingUid:state.switchingAccount||'',
@@ -382,8 +385,9 @@ function render({resetChart=false}={}){
   stopOnboardingDemo();
   boot.mark(stage==='cached'?'cached':'ready');
   if(route()==='admin'&&state.connected&&isAdmin(state.repo?.s.auth.currentUser)&&!state.adminLoaded)void loadAdminUsers();
+  if(route()==='coach-plan')ensureCoachPlan();
   if(route()==='history'&&$('#history-results')){renderHistoryResults();syncNotesFab();return;}
-  $('#main').innerHTML=({dashboard:dashboard,eat:eatPage,gym:gymPage,history:historyPage,archive:archivePage,settings:settingsPage,admin:adminPage})[route()]();
+  $('#main').innerHTML=({dashboard:dashboard,eat:eatPage,gym:gymPage,history:historyPage,archive:archivePage,settings:settingsPage,admin:adminPage,'coach-plan':coachPlanPage})[route()]();
   if(chartFocusFrame)cancelAnimationFrame(chartFocusFrame);
   if($('.energy-chart-scroll'))chartFocusFrame=requestAnimationFrame(()=>{chartFocusFrame=0;focusEnergyChart(document,previousChart);});
   syncNotesFab();
@@ -588,7 +592,7 @@ function resetAccountState(){
     repo:null,retrySession:null,cached:null,connected:false,initialized:false,authRestoring:false,
     data:emptyData(),accountProfile:{},localPending:0,connectionError:'',
     trainerClients:[],trainerClientsLoaded:false,trainerClientsLoading:false,trainerClientsOpen:false,viewingClient:null,
-    adminLoaded:false,onboardingStep:null,onboardingRole:null,migration:null,
+    adminLoaded:false,coachPlan:null,onboardingStep:null,onboardingRole:null,migration:null,
     dashboardDate:null,date:today(),historyFrom:shiftDate(today(),-6),historyTo:today(),
     historyType:'all',search:'',exercise:'',
   });
@@ -662,7 +666,7 @@ async function activateFirebase(service,{verified=false}={}){
   state.retrySession=null;
   const authUser=service.auth.currentUser;
   if(authUser?.uid)rememberAccount(localStorage,{uid:authUser.uid,email:authUser.email||'',display_name:authUser.displayName||'',photo_url:authUser.photoURL||''},Date.now());
-  liveSync.stop();clearOwnerDialogs();stopOnboardingDemo();onboardingRoleError='';adminUsers=[];state.adminLoaded=false;state.trainerClients=[];state.trainerClientsLoaded=false;state.trainerClientsLoading=false;state.trainerClientsOpen=false;state.viewingClient=null;state.onboardingStep=null;state.onboardingRole=null;const generation=++authVersion;
+  liveSync.stop();clearOwnerDialogs();stopOnboardingDemo();onboardingRoleError='';adminUsers=[];state.adminLoaded=false;state.coachPlan=null;state.trainerClients=[];state.trainerClientsLoaded=false;state.trainerClientsLoading=false;state.trainerClientsOpen=false;state.viewingClient=null;state.onboardingStep=null;state.onboardingRole=null;const generation=++authVersion;
   state.mode='firebase';state.repo=createRepository(service);const repo=state.repo;
   state.connected=true;state.authRestoring=false;state.initialized=false;state.connectionError='';
   const snap=readSnapshot(localStorage,Date.now(),repo.uid);
@@ -694,6 +698,46 @@ async function loadTrainerClients({force=false}={}){
   }finally{
     if(isCurrent()){state.trainerClientsLoading=false;renderChrome();}
   }
+}
+function coachPlanPage(){return renderCoachPlanPage({plan:state.coachPlan||{},esc,dateLabel,today:today()});}
+function ensureCoachPlan(){
+  const repo=state.repo;
+  if(!repo)return;
+  if(!state.coachPlan||state.coachPlan.uid!==repo.uid)state.coachPlan={uid:repo.uid,status:'idle',items:[],drafts:{},message:'',error:'',saving:''};
+  if(state.coachPlan.status==='idle')void loadCoachPlan();
+}
+async function loadCoachPlan(){
+  const repo=state.repo;
+  if(!coachPlanAllowed())return;
+  const plan=state.coachPlan;
+  plan.status='loading';plan.error='';
+  try{
+    const items=await repo.loadCoachPlan();
+    if(state.repo!==repo||state.coachPlan!==plan||!coachPlanAllowed())return;
+    plan.items=Array.isArray(items)?items:[];plan.status='ready';
+  }catch(e){
+    if(state.repo!==repo||state.coachPlan!==plan)return;
+    plan.status='error';plan.error=firebaseError(e)||'Không tải được giáo án.';
+  }
+  if(route()==='coach-plan')render();
+}
+async function saveCoachPlanEntry({date,notes},addOnly=false){
+  const repo=state.repo,plan=state.coachPlan;
+  if(state.busy||!plan||!coachPlanAllowed()||plan.saving||!writable())return;
+  if(!validCoachDate(date)){plan.error='Chọn ngày hợp lệ.';plan.message='';render();return;}
+  const existing=plan.items.find(i=>i.date===date);
+  if(addOnly&&existing){plan.error='';plan.message='Ngày này đã có trong giáo án.';render();return;}
+  plan.saving=addOnly?'__add__':date;plan.error='';plan.message='';render();
+  try{
+    await repo.saveCoachPlan({date,notes:addOnly?'':notes});
+    if(state.repo!==repo||state.coachPlan!==plan)return;
+    delete plan.drafts[date];plan.saving='';plan.message=addOnly?'Đã thêm buổi '+dateLabel(date)+'.':'Đã lưu ghi chú '+dateLabel(date)+'.';
+    plan.status='idle';
+  }catch(e){
+    if(state.repo!==repo||state.coachPlan!==plan)return;
+    plan.saving='';plan.error=firebaseError(e)||'Không lưu được. Thử lại.';
+  }
+  render();
 }
 async function loadAdminUsers(){
   const repo=state.repo;
@@ -1112,7 +1156,7 @@ async function ensureRange(from){const repo=state.repo;if(!repo?.ensureRange)ret
 function ensureDashboardRange(){const t=state.dashboardDate||today();return ensureRange(shiftDate(t,1-DASHBOARD_DAYS));}
 async function exportData(){if(state.repo?.loadAll){const repo=state.repo,all=await repo.loadAll();if(state.repo===repo)state.data=all;}const data=Object.fromEntries(Object.keys(SCHEMAS).map(t=>[t,state.data[t].map(r=>cleanRecord(t,r))]));data.Archive=(state.data.Archive||[]).map(r=>cleanRecord('Archive',r));const blob=new Blob([JSON.stringify({app:'GymBro Web',version:2,mode:state.mode,exported_at:new Date().toISOString(),timezone:'Asia/Ho_Chi_Minh',data},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='gymbro-'+state.mode+'-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
-const READ_ONLY_SAFE_ACTIONS=new Set(['retry-connect','firebase-login','firebase-login-anyway','copy-link','disconnect','close-editor','cancel-confirm','chart-day','week-prev','week-next','week-today','cal-prev','cal-next','cal-today','cal-day','cal-log','account-view','account-settings','account-admin','account-refresh','account-switch','account-add','account-forget','dashboard-shift','dashboard-today','dashboard-pick-date','day-prev','day-next','view-workout-day','export','trainer-clients-toggle','trainer-clients-close','trainer-refresh-clients','trainer-open-client','exit-client-view','note-open','note-edit','note-delete','note-cancel','notes-fab-toggle','notes-fab-close','notes-fab-jump','onboard-select-role','onboard-back-role','onboard-skip-profile','onboard-demo-step','onboard-demo-toggle','onboard-demo-replay']);
+const READ_ONLY_SAFE_ACTIONS=new Set(['coach-plan-retry','coach-plan-edit-workout','account-coach-plan','retry-connect','firebase-login','firebase-login-anyway','copy-link','disconnect','close-editor','cancel-confirm','chart-day','week-prev','week-next','week-today','cal-prev','cal-next','cal-today','cal-day','cal-log','account-view','account-settings','account-admin','account-refresh','account-switch','account-add','account-forget','dashboard-shift','dashboard-today','dashboard-pick-date','day-prev','day-next','view-workout-day','export','trainer-clients-toggle','trainer-clients-close','trainer-refresh-clients','trainer-open-client','exit-client-view','note-open','note-edit','note-delete','note-cancel','notes-fab-toggle','notes-fab-close','notes-fab-jump','onboard-select-role','onboard-back-role','onboard-skip-profile','onboard-demo-step','onboard-demo-toggle','onboard-demo-replay']);
 async function action(el,e){const a=el.dataset.action;if(el.closest('.account-menu')&&!['account-switch','account-add','account-forget'].includes(a))state.accountOpen=false;if(state.busy&&!['cancel-confirm','notes-fab-close'].includes(a))return;if(['local','demo'].includes(a))throw Error('Cần đăng nhập Firebase để sử dụng.');if(!READ_ONLY_SAFE_ACTIONS.has(a)){if(!writable({profile:['new-profile','estimate-energy','admin-refresh','admin-owner','onboard-confirm-role','settings-switch-role'].includes(a)||el.closest('#entry-form')&&editorContext?.table==='WebProfile'}))return;}
   if(a==='onboard-select-role'){
     state.onboardingRole=el.dataset.role==='trainer'?'trainer':'client';
@@ -1215,6 +1259,9 @@ async function action(el,e){const a=el.dataset.action;if(el.closest('.account-me
   if(a==='firebase-login-anyway')return connect({force:true});
   if(a==='account-view'||a==='account-settings'){closeAccount();if(route()==='settings')return render();location.hash='settings';return;}
   if(a==='account-admin'){closeAccount();location.hash='admin';return;}
+  if(a==='account-coach-plan'){closeAccount();if(state.coachPlan?.status==='ready')state.coachPlan.status='idle';if(location.hash==='#coach-plan')render();else location.hash='coach-plan';return;}
+  if(a==='coach-plan-retry'){if(state.coachPlan)state.coachPlan.status='idle';render();return;}
+  if(a==='coach-plan-edit-workout'){if(!coachPlanAllowed()||!validCoachDate(el.dataset.date))return;state.date=el.dataset.date;location.hash='gym';ensureRange(state.date);return;}
   if(a==='account-refresh'){closeAccount();return refreshData();}
   if(a==='account-switch')return switchAccount({uid:el.dataset.uid||'',email:el.dataset.email||''});
   if(a==='account-add')return switchAccount({addNew:true});
@@ -1411,7 +1458,8 @@ document.addEventListener('keydown',e=>{
   }
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const m=document.querySelector('.row-menu[open]');if(m){m.open=false;m.querySelector('summary')?.focus();}}});
-document.addEventListener('submit',e=>{if(e.target.id==='entry-form')submitEntry(e);if(e.target.id==='note-form')submitNote(e);if(e.target.id==='notes-fab-form')submitNotesFab(e);});
+document.addEventListener('input',e=>{const t=e.target;if(t.closest?.('.coach-plan-note-form')&&state.coachPlan&&t.name==='notes')state.coachPlan.drafts[t.closest('form').dataset.date]=t.value;});
+document.addEventListener('submit',e=>{if(e.target.id==='coach-plan-add-form'){e.preventDefault();void saveCoachPlanEntry({date:e.target.elements.date.value},true);return;}if(e.target.classList?.contains('coach-plan-note-form')){e.preventDefault();void saveCoachPlanEntry({date:e.target.dataset.date,notes:e.target.elements.notes.value.trim()});return;}if(e.target.id==='entry-form')submitEntry(e);if(e.target.id==='note-form')submitNote(e);if(e.target.id==='notes-fab-form')submitNotesFab(e);});
 async function handleAdminChange(t){
   const repo=state.repo;
   if(state.busy||!state.connected||!isAdmin(repo?.s.auth.currentUser))return;
@@ -1511,7 +1559,7 @@ for(const id of ['#note-dialog','#confirm-dialog'])$(id).addEventListener('close
 });
 // A Google photo that fails to load falls back to the brand ring with no image.
 document.addEventListener('error',e=>{if(e.target.classList?.contains('avatar-img'))e.target.replaceWith(Object.assign(document.createElement('span'),{className:'avatar-initials',textContent:'•'}));},true);
-window.addEventListener('hashchange',()=>{state.trainerClientsOpen=false;searchComposing=false;applyHistorySearch.cancel();if(route()!=='history')clearNoteHighlight();render();window.scrollTo({top:0});$('.shell').scrollTop=0;});
+window.addEventListener('hashchange',()=>{if(location.hash==='#coach-plan'&&state.coachPlan?.status==='ready')state.coachPlan.status='idle';state.trainerClientsOpen=false;searchComposing=false;applyHistorySearch.cancel();if(route()!=='history')clearNoteHighlight();render();window.scrollTo({top:0});$('.shell').scrollTop=0;});
 window.addEventListener('storage',async e=>{if(e.key===notesSeenKey(state.repo?.uid||state.cached?.uid))syncNotesFab();if(state.mode!=='firebase'&&e.key===state.repo?.key){try{await load();render();}catch(e){toast(e.message,true);}}});
 const resumeRetry=createResumeRetry({run:()=>resumeFirebase(),visible:()=>document.visibilityState!=='hidden',blocked:()=>state.busy||notesFabOpen||['#editor','#note-dialog','#confirm-dialog','#quick-dialog'].some(id=>$(id)?.open)});
 const liveSync=createLiveSync({isCurrent:repo=>state.mode==='firebase'&&state.connected&&state.repo===repo,onRows:(table,rows)=>{state.data[table]=rows;if(table==='WebProfile'&&state.repo?.ownerUid===state.repo?.uid)state.accountProfile=latestProfile(rows);render();},onError:e=>{state.connectionError='Tự đồng bộ tạm dừng: '+e.message;if(e.code==='auth/session-expired')expireSession();else resumeRetry.failed();render();}});
