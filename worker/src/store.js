@@ -1,7 +1,7 @@
 // D1 queries. Every statement is scoped by owner_uid; callers decide which
 // owner the authenticated user may act for.
 import { cleanRecord, validateArchive } from '../../src/core/migration.js';
-import { validateRecord } from '../../src/core/core.js';
+import { isValidLogDate, validateRecord } from '../../src/core/core.js';
 import { cleanFood, validateFood } from '../../src/core/quick.js';
 import { fingerprint } from '../../src/core/reconcile.js';
 import { validatePhoto } from '../../src/core/media.js';
@@ -12,6 +12,7 @@ export const KINDS = [...DATED_KINDS, 'FoodLibrary', 'ExerciseLibrary'];
 export const MAX_PAGE = 1000;
 export const MAX_WRITE = 100;
 const MAX_RECORD = 64 * 1024;
+const INITIAL_COACH_PLAN_DATES = ['2026-11-30', '2026-12-03', '2026-12-05'];
 
 export class StoreError extends Error {
   constructor(message, status = 400, code = '') { super(message); this.status = status; this.code = code; }
@@ -39,6 +40,31 @@ export function cleanForKind(kind, record, { strict = true } = {}) {
 
 const isDeleted = r => r.deleted === true || String(r.deleted).toLowerCase() === 'true';
 const parse = row => ({ ...JSON.parse(row.body), id: row.id, _revision: row.updated_at });
+
+export async function listCoachPlan(db, owner) {
+  const notes = db.prepare('SELECT date, notes FROM coach_plan_sessions WHERE owner_uid = ?1').bind(owner);
+  const workouts = db.prepare(`SELECT id, date, updated_at, body FROM records
+    WHERE owner_uid = ?1 AND kind = 'WebWorkouts' AND deleted = 0
+      AND json_extract(body, '$.kind') IS NOT 'rest'
+      AND date IN (
+        SELECT date FROM coach_plan_sessions WHERE owner_uid = ?1
+        UNION SELECT value FROM json_each(?2)
+      )
+    ORDER BY date, id`).bind(owner, JSON.stringify(INITIAL_COACH_PLAN_DATES));
+  const [{ results: saved }, { results: rows }] = await db.batch([notes, workouts]);
+  const sessions = new Map(INITIAL_COACH_PLAN_DATES.map(date => [date, { date, notes: '', workouts: [] }]));
+  for (const { date, notes } of saved) sessions.set(date, { date, notes, workouts: [] });
+  for (const row of rows) sessions.get(row.date).workouts.push(parse(row));
+  return [...sessions.values()].sort((a, b) => b.date.localeCompare(a.date));
+}
+
+export async function saveCoachPlan(db, owner, input) {
+  const { date, notes } = input ?? {};
+  if (!isValidLogDate(date)) throw new StoreError('Ngày ghi nhận không hợp lệ.');
+  if (typeof notes !== 'string') throw new StoreError('Ghi chú phải là văn bản.');
+  await db.prepare(`INSERT INTO coach_plan_sessions (owner_uid, date, notes) VALUES (?1, ?2, ?3)
+    ON CONFLICT (owner_uid, date) DO UPDATE SET notes = excluded.notes`).bind(owner, date, notes).run();
+}
 
 const seqQuery = db => db.prepare("SELECT value FROM counters WHERE name = 'seq'");
 export async function currentSeq(db) {

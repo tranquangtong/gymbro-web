@@ -206,6 +206,79 @@ function assertForbidden(result) {
   assert.equal(result.body.code, 'forbidden');
 }
 
+test('coach plan requires the exact verified email and is private to the token UID', async () => {
+  const e = { ...env(), ADMIN_EMAIL: 'admin@example.com' };
+  const owner = await token({ sub: 'owner', email: ADMIN });
+  const admin = await token({ sub: 'admin', email: e.ADMIN_EMAIL });
+  const trainer = await token({ sub: 'trainer' });
+  const path = '/v1/coach-plan';
+  const draft = { date: '2026-12-05', notes: 'Ghi chú riêng', owner: 'another-uid' };
+  assert.equal((await call(e, 'POST', '/v1/me', { tok: owner })).status, 200);
+  assert.equal((await call(e, 'POST', '/v1/me/role', { tok: trainer, body: { role: 'trainer' } })).status, 200);
+  assert.equal((await call(e, 'POST', '/v1/admin/assign', { tok: admin, body: { client_uid: 'owner', trainer_uid: 'trainer' } })).status, 200);
+
+  for (const method of ['GET', 'POST']) {
+    const body = method === 'POST' ? draft : undefined;
+    assert.equal((await call(e, method, path, { body })).status, 401);
+    for (const tok of [admin, trainer, await token({ email: ADMIN, email_verified: false }), await token({ email: ADMIN.toUpperCase() })]) {
+      assertForbidden(await call(e, method, path + '?owner=owner', { tok, body }));
+    }
+  }
+  assert.deepEqual((await call(e, 'POST', path, { tok: owner, body: draft })).body, { ok: true });
+  const ownPlan = await call(e, 'GET', path + '?owner=another-uid', { tok: owner });
+  assert.equal(ownPlan.headers.get('cache-control'), 'no-store');
+  assert.equal(ownPlan.body.sessions[0].notes, draft.notes);
+  const otherUid = await token({ sub: 'another-uid', email: ADMIN });
+  assert.equal((await call(e, 'GET', path, { tok: otherUid })).body.sessions[0].notes, '');
+  assert.deepEqual((await call(e, 'GET', '/v1/records?kind=CoachNotes&owner=owner', { tok: trainer })).body.rows, []);
+  assert.deepEqual((await call(e, 'GET', '/v1/changes?owner=owner&since=0', { tok: admin })).body.changes, []);
+});
+
+test('coach plan adds dates with empty notes and groups live workout rows and sets', async () => {
+  const e = env(), tok = await token({ email: ADMIN });
+  const path = '/v1/coach-plan';
+  const load = async () => {
+    const result = await call(e, 'GET', path, { tok });
+    assert.equal(result.status, 200);
+    return result.body.sessions;
+  };
+  const save = body => call(e, 'POST', path, { tok, body });
+  const workout = (id, date, extra = {}) => ({
+    id, date, exercise: 'Lat pulldown', kind: 'strength', sets_json: '[{"weight_kg":30,"reps":12}]',
+    updated_at: date + 'T05:00:00Z', deleted: false, ...extra
+  });
+  const write = async (records, writer = tok) => {
+    const body = { kind: 'WebWorkouts', items: records.map(record => ({ record })) };
+    assert.equal((await call(e, 'POST', '/v1/records', { tok: writer, body })).status, 200);
+  };
+  const initialDates = ['2026-12-05', '2026-12-03', '2026-11-30'];
+  assert.deepEqual(await load(), initialDates.map(date => ({ date, notes: '', workouts: [] })));
+  const first = workout('a', initialDates[0]);
+  const second = workout('b', initialDates[0]);
+  const newDay = workout('c', '2026-12-06');
+  await write([first, second, newDay, workout('rest', first.date, { kind: 'rest' }), workout('deleted', first.date, { deleted: 'TRUE' })]);
+  await write([workout('other-owner', first.date)], await token({ sub: 'another-uid' }));
+  for (const body of [{ ...newDay }, { date: newDay.date, notes: null }, { date: '2026-02-30', notes: '' }]) {
+    assert.equal((await save(body)).status, 400);
+  }
+  const [preset, ...others] = await load();
+  assert.deepEqual(preset.workouts, [first, second].map(row => ({ ...row, _revision: row.updated_at })));
+  assert.deepEqual(others.map(session => session.date), initialDates.slice(1));
+
+  assert.deepEqual((await save({ date: newDay.date, notes: '' })).body, { ok: true });
+  assert.deepEqual((await load())[0], { date: newDay.date, notes: '', workouts: [{ ...newDay, _revision: newDay.updated_at }] });
+  const note = '  Giữ nhịp tập.\nTăng tạ.  ';
+  assert.deepEqual((await save({ date: newDay.date, notes: note })).body, { ok: true });
+  await write([{ ...newDay, sets_json: '[{"weight_kg":35,"reps":8},{"weight_kg":30,"reps":10}]' }, { ...first, deleted: true }, { ...second, date: initialDates[1] }]);
+  const [added, original, moved, last] = await load();
+  assert.deepEqual([added.date, original.date, moved.date, last.date], [newDay.date, ...initialDates]);
+  assert.equal(added.notes, note);
+  assert.equal(added.workouts.length, 1);
+  assert.deepEqual(JSON.parse(added.workouts[0].sets_json), [{ weight_kg: 35, reps: 8 }, { weight_kg: 30, reps: 10 }]);
+  assert.deepEqual(original.workouts, []);
+  assert.deepEqual(moved.workouts.map(row => row.id), [second.id]);
+});
+
 test('self role selection registers the caller and validates the role', async () => {
   const e = env(), tok = await token();
   const choose = body => call(e, 'POST', '/v1/me/role', { tok, body });

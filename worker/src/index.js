@@ -2,12 +2,12 @@
 // Every request (except /v1/health) carries a Firebase ID token. A user can
 // access their own rows, or another owner's rows when their role permits it.
 import { verifyIdToken, AuthError } from './auth.js';
-import { EXERCISE_KINDS, EXERCISE_GROUPS, exerciseKey } from '../../src/core/core.js';
+import { canUseCoachPlan, EXERCISE_KINDS, EXERCISE_GROUPS, exerciseKey } from '../../src/core/core.js';
 import { parseExerciseEstimate } from '../../src/core/workout-kcal.js';
 import {
   StoreError, listRecords, changesSince, saveRecords, registerUser, userRole, listUsers,
   setUserRole, assignTrainer, unassignTrainer, canAccessAssignedClient, listTrainerClients,
-  reconcile, savePhoto, getPhoto, purgeExpiredPhotos, purgeDeletedRecords
+  reconcile, savePhoto, getPhoto, purgeExpiredPhotos, purgeDeletedRecords, listCoachPlan, saveCoachPlan
 } from './store.js';
 
 const MAX_BODY = 512 * 1024;
@@ -195,6 +195,14 @@ export async function handle(request, env, { fetchImpl = fetch, now = Date.now()
       return json(await estimate(request, env, fetchImpl), 200, headers);
     }
     const db = env.DB;
+
+    if (path === '/v1/coach-plan' && ['GET', 'POST'].includes(request.method)) {
+      if (!canUseCoachPlan(user)) throw forbidden('Bạn không có quyền truy cập Giáo Án HLV.');
+      const owner = checkedUid(user.uid);
+      if (request.method === 'GET') return json({ sessions: await listCoachPlan(db, owner) }, 200, headers);
+      await saveCoachPlan(db, owner, await readJson(request));
+      return json({ ok: true }, 200, headers);
+    }
 
     if (path === '/v1/me/role' && request.method === 'POST') {
       if (user.admin) throw forbidden('Vai trò admin được xác định từ tài khoản Google đã xác minh.');
