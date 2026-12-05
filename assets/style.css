@@ -1832,3 +1832,12 @@ body:has(dialog[open]) .notes-fab-btn{opacity:0;visibility:hidden;pointer-events
 .unknown-exercise-note{margin:4px 0 0}
 .unknown-exercise-save{margin-top:8px;font-size:14px}
 .unknown-exercise-error{margin:8px 0 0;font-size:13px}
+
+/* Giáo án HLV */
+.coach-plan-add,.coach-plan-note-form{display:grid;gap:8px}
+.coach-plan-add input,.coach-plan-note-form textarea{width:100%;font:inherit;padding:10px;border-radius:12px;border:1px solid var(--line,#d8dee8);background:inherit;color:inherit}
+.coach-plan-workouts,.coach-plan-sets{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.coach-plan-sets{margin-top:4px;font-size:.92em;opacity:.85}
+.coach-plan-workout-note{margin:4px 0 0;font-size:.9em;opacity:.8}
+.coach-plan-entry{margin-top:12px}
+.coach-plan-status:empty{display:none}
