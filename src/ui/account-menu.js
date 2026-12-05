@@ -77,7 +77,7 @@ export function renderAccountMenu({
       ?item('account-view','user','Xem hồ sơ')
         +(readOnly?'':item('new-profile','scale','Hồ sơ & mục tiêu tập luyện'))
         +item('account-refresh','refresh','Làm mới dữ liệu')
-        +(coachPlan?item('account-coach-plan','gym','Giáo án HLV'):'')
+        +(coachPlan?item('account-coach-plan','gym','Giáo Án HLV'):'')
         +(admin?item('account-admin','settings','Quản trị'):'')
         +`<div class="account-sep" role="separator"></div>`
         +item('disconnect','logout','Đăng xuất','data-danger="true"')

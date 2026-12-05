@@ -269,8 +269,16 @@ test('coach plan adds dates with empty notes and groups live workout rows and se
   assert.deepEqual((await load())[0], { date: newDay.date, notes: '', workouts: [{ ...newDay, _revision: newDay.updated_at }] });
   const note = '  Giữ nhịp tập.\nTăng tạ.  ';
   assert.deepEqual((await save({ date: newDay.date, notes: note })).body, { ok: true });
+  // A stale UI re-adding an existing date must not erase its saved note.
+  assert.deepEqual((await save({ date: newDay.date, add_only: true, notes: '' })).body, { ok: true, added: false });
+  assert.equal((await load())[0].notes, note);
+  assert.equal((await save({ date: newDay.date, add_only: 'yes' })).status, 400);
+  assert.deepEqual((await save({ date: '2026-12-08', add_only: true })).body, { ok: true, added: true });
+  assert.deepEqual((await load())[0], { date: '2026-12-08', notes: '', workouts: [] });
+  assert.deepEqual((await save({ date: '2026-12-08', notes: 'Ghi chú mới' })).body, { ok: true });
+  assert.equal((await load())[0].notes, 'Ghi chú mới');
   await write([{ ...newDay, sets_json: '[{"weight_kg":35,"reps":8},{"weight_kg":30,"reps":10}]' }, { ...first, deleted: true }, { ...second, date: initialDates[1] }]);
-  const [added, original, moved, last] = await load();
+  const [, added, original, moved, last] = await load();
   assert.deepEqual([added.date, original.date, moved.date, last.date], [newDay.date, ...initialDates]);
   assert.equal(added.notes, note);
   assert.equal(added.workouts.length, 1);

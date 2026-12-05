@@ -21,12 +21,14 @@ test('coach plan repository uses the authenticated dedicated route without owner
   } });
   const draft = { date: '2026-12-07', notes: 'Ghi chú riêng' };
   assert.deepEqual(await repo.saveCoachPlan({ ...draft, owner: 'client' }), { ok: true });
+  assert.deepEqual(await repo.saveCoachPlan({ date: draft.date, notes: 'ignored', addOnly: true }), { ok: true, added: false });
   const sessions = await repo.loadCoachPlan();
   assert.deepEqual(sessions[0], { ...draft, workouts: [] });
   const authorization = 'Bearer ' + await repo.s.auth.currentUser.getIdToken();
   const url = 'https://api.test/v1/coach-plan';
   assert.deepEqual(requests, [
     { url, method: 'POST', body: draft, authorization },
+    { url, method: 'POST', body: { date: draft.date, add_only: true }, authorization },
     { url, method: 'GET', body: undefined, authorization }
   ]);
   const guest = await repoFor(e, { sub: 'client' }, 'owner');

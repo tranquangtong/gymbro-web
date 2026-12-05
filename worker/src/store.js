@@ -59,11 +59,19 @@ export async function listCoachPlan(db, owner) {
 }
 
 export async function saveCoachPlan(db, owner, input) {
-  const { date, notes } = input ?? {};
+  const { date, notes, add_only: addOnly } = input ?? {};
   if (!isValidLogDate(date)) throw new StoreError('Ngày ghi nhận không hợp lệ.');
+  if (addOnly !== undefined && addOnly !== true) throw new StoreError('Yêu cầu thêm buổi không hợp lệ.');
+  // Add-only never touches an existing note: one atomic insert-if-absent.
+  if (addOnly) {
+    const { meta } = await db.prepare(`INSERT INTO coach_plan_sessions (owner_uid, date, notes) VALUES (?1, ?2, '')
+      ON CONFLICT (owner_uid, date) DO NOTHING`).bind(owner, date).run();
+    return { added: (meta?.changes ?? 0) > 0 };
+  }
   if (typeof notes !== 'string') throw new StoreError('Ghi chú phải là văn bản.');
   await db.prepare(`INSERT INTO coach_plan_sessions (owner_uid, date, notes) VALUES (?1, ?2, ?3)
     ON CONFLICT (owner_uid, date) DO UPDATE SET notes = excluded.notes`).bind(owner, date, notes).run();
+  return {};
 }
 
 const seqQuery = db => db.prepare("SELECT value FROM counters WHERE name = 'seq'");
