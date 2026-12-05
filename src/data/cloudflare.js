@@ -89,7 +89,7 @@ export class CloudflareRepository{
   async unassignTrainer(client_uid,trainer_uid){return this.api('/v1/admin/unassign',{method:'POST',body:{client_uid,trainer_uid}});}
   async listClients(){return (await this.api('/v1/trainer/clients')).clients;}
   async loadCoachPlan(){return (await this.api('/v1/coach-plan')).sessions;}
-  async saveCoachPlan({date,notes}){return this.api('/v1/coach-plan',{method:'POST',body:{date,notes}});}
+  async saveCoachPlan({date,notes,addOnly=false}){return this.api('/v1/coach-plan',{method:'POST',body:addOnly===true?{date,add_only:true}:{date,notes}});}
   async load({force=false,onProgress}={}){
     this.check();
     if(this._cache&&!force)return clone(this._cache);

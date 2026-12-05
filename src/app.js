@@ -11,7 +11,7 @@ import {accessStage,SESSION_MS,sessionValid,verifySession,profileDetails,profile
 import {startupMode,saveMessage,rememberRepoMode,updateLocalPending,loadCurrentData,createLiveSync,transferLocalData} from './data/sync.js';
 import './data/local-extras.js';
 import {createLazyLoader,debounce} from './ui/lazy.js';
-import {MEALS,KINDS,exerciseKey,SCHEMAS,today,shiftDate,dateLabel,num,active,setsOf,norm,nutrition,workoutSummary,latestProfile,uid,emptyData,LocalRepository,validateRecord} from './core/core.js';
+import {MEALS,KINDS,exerciseKey,SCHEMAS,today,shiftDate,dateLabel,num,active,setsOf,isValidLogDate,norm,nutrition,workoutSummary,latestProfile,uid,emptyData,LocalRepository,validateRecord} from './core/core.js';
 import {createRepository,backendName,BACKEND} from './data/backend.js';
 import {firebaseService,loginGoogle,logoutFirebase,firebaseError,isAdmin} from './data/firebase.js';
 import {cleanRecord,validateBundle,validateArchive} from './core/migration.js';
@@ -19,7 +19,7 @@ import {watchForUpdates} from './ui/update-check.js';
 import {readSnapshot,writeSnapshot,clearSnapshot} from './data/snapshot.js';
 import {rememberAccount,listAccounts,forgetAccount} from './data/accounts.js';
 import {renderAccountMenu,renderRememberedAccountsCard} from './ui/account-menu.js';
-import {canViewCoachPlan,renderCoachPlanPage,validCoachDate} from './ui/coach-plan.js';
+import {canViewCoachPlan,renderCoachPlanPage} from './ui/coach-plan.js';
 import {createBootTiming} from './ui/boot-timing.js';
 import {inAppBrowser,platformOf,externalOpenUrl} from './ui/inapp.js';
 const boot=createBootTiming();
@@ -115,7 +115,7 @@ function clearClientLoad(token){
   const host=$('#client-load-ui');
   if(host)host.innerHTML='';
 }
-function coachPlanAllowed(){const repo=state.repo,u=repo?.s?.auth?.currentUser;return canViewCoachPlan({email:u?.email,emailVerified:u?.emailVerified,uid:repo?.uid,ownerUid:repo?.ownerUid,connected:state.connected&&!isReadOnly(),hasApi:typeof repo?.loadCoachPlan==='function'&&typeof repo?.saveCoachPlan==='function'});}
+function coachPlanAllowed(){const repo=state.repo,u=repo?.s?.auth?.currentUser;return canViewCoachPlan({email:u?.email,emailVerified:u?.emailVerified,authUid:u?.uid,uid:repo?.uid,ownerUid:repo?.ownerUid,connected:state.connected&&!isReadOnly(),hasApi:typeof repo?.loadCoachPlan==='function'&&typeof repo?.saveCoachPlan==='function'});}
 function route(){if(location.hash==='#coach-plan'&&coachPlanAllowed())return 'coach-plan';if(location.hash==='#admin'&&state.connected&&isAdmin(state.repo?.s.auth.currentUser))return 'admin';return nav.some(n=>n[0]===location.hash.slice(1))?location.hash.slice(1):'dashboard';}
 function remember(){try{preferences=rememberRepoMode(localStorage,STORE,preferences,state.mode==='demo'?'local':state.mode);}catch{toast('Không lưu được cài đặt trên thiết bị.',true);}}
 function setRepo(mode){if(mode!=='firebase')throw Error('Cần đăng nhập Firebase; không hỗ trợ ghi nhật ký local.');liveSync.stop();resumeRetry.reset();state.retrySession=null;clearTimeout(expiryTimer);state.mode=mode;state.localPending=0;state.connected=false;state.repo=mode==='firebase'?null:new LocalRepository(localStorage,mode==='demo'?'gymbro.v1.demo':'gymbro.v1.local');remember();}
@@ -724,14 +724,15 @@ async function loadCoachPlan(){
 async function saveCoachPlanEntry({date,notes},addOnly=false){
   const repo=state.repo,plan=state.coachPlan;
   if(state.busy||!plan||!coachPlanAllowed()||plan.saving||!writable())return;
-  if(!validCoachDate(date)){plan.error='Chọn ngày hợp lệ.';plan.message='';render();return;}
+  if(!isValidLogDate(date)){plan.error='Chọn ngày hợp lệ.';plan.message='';render();return;}
   const existing=plan.items.find(i=>i.date===date);
   if(addOnly&&existing){plan.error='';plan.message='Ngày này đã có trong giáo án.';render();return;}
   plan.saving=addOnly?'__add__':date;plan.error='';plan.message='';render();
   try{
-    await repo.saveCoachPlan({date,notes:addOnly?'':notes});
+    const res=await repo.saveCoachPlan(addOnly?{date,addOnly:true}:{date,notes});
     if(state.repo!==repo||state.coachPlan!==plan)return;
-    delete plan.drafts[date];plan.saving='';plan.message=addOnly?'Đã thêm buổi '+dateLabel(date)+'.':'Đã lưu ghi chú '+dateLabel(date)+'.';
+    if(!addOnly)delete plan.drafts[date];
+    plan.saving='';plan.message=addOnly?(res?.added===false?'Ngày này đã có trong giáo án.':'Đã thêm buổi '+dateLabel(date)+'.'):'Đã lưu ghi chú '+dateLabel(date)+'.';
     plan.status='idle';
   }catch(e){
     if(state.repo!==repo||state.coachPlan!==plan)return;
@@ -1261,7 +1262,7 @@ async function action(el,e){const a=el.dataset.action;if(el.closest('.account-me
   if(a==='account-admin'){closeAccount();location.hash='admin';return;}
   if(a==='account-coach-plan'){closeAccount();if(state.coachPlan?.status==='ready')state.coachPlan.status='idle';if(location.hash==='#coach-plan')render();else location.hash='coach-plan';return;}
   if(a==='coach-plan-retry'){if(state.coachPlan)state.coachPlan.status='idle';render();return;}
-  if(a==='coach-plan-edit-workout'){if(!coachPlanAllowed()||!validCoachDate(el.dataset.date))return;state.date=el.dataset.date;location.hash='gym';ensureRange(state.date);return;}
+  if(a==='coach-plan-edit-workout'){if(!coachPlanAllowed()||!isValidLogDate(el.dataset.date))return;state.date=el.dataset.date;location.hash='gym';ensureRange(state.date);return;}
   if(a==='account-refresh'){closeAccount();return refreshData();}
   if(a==='account-switch')return switchAccount({uid:el.dataset.uid||'',email:el.dataset.email||''});
   if(a==='account-add')return switchAccount({addNew:true});

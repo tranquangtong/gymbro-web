@@ -200,8 +200,7 @@ export async function handle(request, env, { fetchImpl = fetch, now = Date.now()
       if (!canUseCoachPlan(user)) throw forbidden('Bạn không có quyền truy cập Giáo Án HLV.');
       const owner = checkedUid(user.uid);
       if (request.method === 'GET') return json({ sessions: await listCoachPlan(db, owner) }, 200, headers);
-      await saveCoachPlan(db, owner, await readJson(request));
-      return json({ ok: true }, 200, headers);
+      return json({ ok: true, ...await saveCoachPlan(db, owner, await readJson(request)) }, 200, headers);
     }
 
     if (path === '/v1/me/role' && request.method === 'POST') {
