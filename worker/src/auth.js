@@ -44,10 +44,12 @@ export async function verifyIdToken(token, { projectId, adminEmail, fetchImpl = 
   if (now - claims.auth_time * 1000 > SESSION_MAX_MS) throw new AuthError('Phiên đăng nhập đã quá 14 ngày. Hãy đăng nhập Google lại.');
   if (typeof claims.sub !== 'string' || !claims.sub || claims.sub.length > 128) throw new AuthError('ID token thiếu UID.');
   const email = typeof claims.email === 'string' ? claims.email : '';
+  const emailVerified = claims.email_verified === true;
   return {
     uid: claims.sub,
     email,
+    emailVerified,
     name: typeof claims.name === 'string' ? claims.name : '',
-    admin: claims.email_verified === true && email === adminEmail
+    admin: emailVerified && email === adminEmail
   };
 }

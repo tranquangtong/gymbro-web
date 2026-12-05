@@ -13,6 +13,27 @@ async function service(claims = {}) {
 }
 const repoFor = async (e, claims, target = null, opts = {}) => new CloudflareRepository(await service(claims), target, { apiBase: 'https://api.test/', fetchImpl: workerFetch(e), ...opts });
 
+test('coach plan repository uses the authenticated dedicated route without owner overrides', async () => {
+  const e = env(), fetch = workerFetch(e), requests = [];
+  const repo = await repoFor(e, { sub: 'owner', email: ADMIN }, 'client', { fetchImpl: async (url, init) => {
+    requests.push({ url, method: init.method, body: init.body && JSON.parse(init.body), authorization: init.headers.authorization });
+    return fetch(url, init);
+  } });
+  const draft = { date: '2026-12-07', notes: 'Ghi chú riêng' };
+  assert.deepEqual(await repo.saveCoachPlan({ ...draft, owner: 'client' }), { ok: true });
+  const sessions = await repo.loadCoachPlan();
+  assert.deepEqual(sessions[0], { ...draft, workouts: [] });
+  const authorization = 'Bearer ' + await repo.s.auth.currentUser.getIdToken();
+  const url = 'https://api.test/v1/coach-plan';
+  assert.deepEqual(requests, [
+    { url, method: 'POST', body: draft, authorization },
+    { url, method: 'GET', body: undefined, authorization }
+  ]);
+  const guest = await repoFor(e, { sub: 'client' }, 'owner');
+  await assert.rejects(() => guest.loadCoachPlan(), { code: 'forbidden', status: 403 });
+  await assert.rejects(() => guest.saveCoachPlan(draft), { code: 'forbidden', status: 403 });
+});
+
 test('estimateMealsWithGroq posts the authenticated prompt and images and returns raw text', async () => {
   const s = await service({ sub: 'admin', email: ADMIN });
   const input = { prompt: 'Ước tính Món 1', images: ['data:image/jpeg;base64,AAAA'] };

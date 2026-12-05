@@ -11,6 +11,12 @@ export const KINDS = { strength:'Tạ ngoài', assisted:'Có trợ lực', bodyw
 export const EXERCISES = ['Kneeling easy chin-up','Lat pulldown','Reverse grip lat pulldown','Seated cable row','Incline bench press','Chest press','Machine chest fly','Reverse pec deck fly','Hex press','Incline hex press','Standing high-to-low chest fly','Dumbbell shoulder press','Cable shoulder press','Lateral raise','Biceps curl','Cable biceps curl','Triceps pushdown','Leg press','Leg curl','Leg extension','Squat','Steep walking','Đi bộ','Đạp xe','Bắn cung','Roman chair (lưng dưới)'];
 export const uid = () => globalThis.crypto.randomUUID();
 export const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:TIMEZONE,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+export function isValidLogDate(date) {
+  if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date))return false;
+  const parsed=new Date(date+'T12:00:00Z');
+  return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===date;
+}
+export const canUseCoachPlan = user => user?.emailVerified === true && user.email === 'tongquangtran@gmail.com';
 export function shiftDate(date, days) { const d=new Date(date+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+days); return d.toISOString().slice(0,10); }
 export function dateLabel(date, long=false) { return new Intl.DateTimeFormat('vi-VN',{day:'numeric',month:long?'long':'2-digit',...(long?{weekday:'long',year:'numeric'}:{}) ,timeZone:'UTC'}).format(new Date(date+'T12:00:00Z')); }
 export const num = v => v === '' || v == null || typeof v === 'boolean' ? null : Number.isFinite(Number(v)) ? Number(v) : null;
@@ -67,7 +73,7 @@ export function latestProfile(rows,date=today()) { return active(rows).filter(r=
 export function validateRecord(table,r) {
   if(!SCHEMAS[table]) throw Error('Loại dữ liệu không hợp lệ.');
   if(table==='ExerciseLibrary')return validateExerciseRecord(r);
-  if(!r.id || !/^\d{4}-\d{2}-\d{2}$/.test(r.date)|| !Number.isFinite(Date.parse(r.date+'T12:00:00Z'))||new Date(r.date+'T12:00:00Z').toISOString().slice(0,10)!==r.date) throw Error('Ngày ghi nhận không hợp lệ.');
+  if(!r.id || !isValidLogDate(r.date)) throw Error('Ngày ghi nhận không hợp lệ.');
   const nonneg = (v,label,max=100000) => { if(v!==''&&v!=null&&(num(v)===null||num(v)<0||num(v)>max)) throw Error(label+' không hợp lệ.'); };
   if(table==='WebMeals') {
     if(!MEALS[r.meal]) throw Error('Hãy chọn bữa ăn.');
