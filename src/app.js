@@ -703,7 +703,7 @@ function coachPlanPage(){return renderCoachPlanPage({plan:state.coachPlan||{},es
 function ensureCoachPlan(){
   const repo=state.repo;
   if(!repo)return;
-  if(!state.coachPlan||state.coachPlan.uid!==repo.uid)state.coachPlan={uid:repo.uid,status:'idle',items:[],drafts:{},message:'',error:'',saving:''};
+  if(!state.coachPlan||state.coachPlan.uid!==repo.uid)state.coachPlan={uid:repo.uid,status:'idle',items:[],drafts:{},message:'',error:'',saving:'',selectedDate:'',addDate:''};
   if(state.coachPlan.status==='idle')void loadCoachPlan();
 }
 async function loadCoachPlan(){
@@ -721,17 +721,35 @@ async function loadCoachPlan(){
   }
   if(route()==='coach-plan')render();
 }
+function selectCoachPlanTab(date,{focusTab=false,scroll=true}={}){
+  const plan=state.coachPlan;
+  if(!plan)return;
+  plan.selectedDate=date;plan.message='';plan.error='';
+  const tablist=document.querySelector('.coach-plan-tablist');
+  if(!tablist){render();return;}
+  const st=document.querySelector('.coach-plan-status');
+  if(st){
+    st.textContent='';
+    const err=st.nextElementSibling;
+    if(err?.matches('.form-note.error'))err.remove();
+  }
+  document.querySelectorAll('.coach-plan-tab').forEach(tab=>{const sel=tab.dataset.date===date;tab.setAttribute('aria-selected',sel?'true':'false');tab.tabIndex=sel?0:-1;});
+  document.querySelectorAll('.coach-plan-panel').forEach(panel=>{if(panel.dataset.date===date)panel.removeAttribute('hidden');else panel.setAttribute('hidden','until-found');});
+  const target=document.querySelector(`.coach-plan-tab[data-date="${date}"]`);
+  if(focusTab)target?.focus();
+  if(scroll)target?.scrollIntoView({block:'nearest',inline:'nearest'});
+}
 async function saveCoachPlanEntry({date,notes},addOnly=false){
   const repo=state.repo,plan=state.coachPlan;
   if(state.busy||!plan||!coachPlanAllowed()||plan.saving||!writable())return;
   if(!isValidLogDate(date)){plan.error='Chọn ngày hợp lệ.';plan.message='';render();return;}
   const existing=plan.items.find(i=>i.date===date);
-  if(addOnly&&existing){plan.error='';plan.message='Ngày này đã có trong giáo án.';render();return;}
+  if(addOnly&&existing){plan.selectedDate=date;plan.error='';plan.message='Ngày này đã có trong giáo án.';render();return;}
   plan.saving=addOnly?'__add__':date;plan.error='';plan.message='';render();
   try{
     const res=await repo.saveCoachPlan(addOnly?{date,addOnly:true}:{date,notes});
     if(state.repo!==repo||state.coachPlan!==plan)return;
-    if(!addOnly)delete plan.drafts[date];
+    if(addOnly)plan.selectedDate=date;else delete plan.drafts[date];
     plan.saving='';plan.message=addOnly?(res?.added===false?'Ngày này đã có trong giáo án.':'Đã thêm buổi '+dateLabel(date)+'.'):'Đã lưu ghi chú '+dateLabel(date)+'.';
     plan.status='idle';
   }catch(e){
@@ -1157,7 +1175,7 @@ async function ensureRange(from){const repo=state.repo;if(!repo?.ensureRange)ret
 function ensureDashboardRange(){const t=state.dashboardDate||today();return ensureRange(shiftDate(t,1-DASHBOARD_DAYS));}
 async function exportData(){if(state.repo?.loadAll){const repo=state.repo,all=await repo.loadAll();if(state.repo===repo)state.data=all;}const data=Object.fromEntries(Object.keys(SCHEMAS).map(t=>[t,state.data[t].map(r=>cleanRecord(t,r))]));data.Archive=(state.data.Archive||[]).map(r=>cleanRecord('Archive',r));const blob=new Blob([JSON.stringify({app:'GymBro Web',version:2,mode:state.mode,exported_at:new Date().toISOString(),timezone:'Asia/Ho_Chi_Minh',data},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='gymbro-'+state.mode+'-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
-const READ_ONLY_SAFE_ACTIONS=new Set(['coach-plan-retry','coach-plan-edit-workout','account-coach-plan','retry-connect','firebase-login','firebase-login-anyway','copy-link','disconnect','close-editor','cancel-confirm','chart-day','week-prev','week-next','week-today','cal-prev','cal-next','cal-today','cal-day','cal-log','account-view','account-settings','account-admin','account-refresh','account-switch','account-add','account-forget','dashboard-shift','dashboard-today','dashboard-pick-date','day-prev','day-next','view-workout-day','export','trainer-clients-toggle','trainer-clients-close','trainer-refresh-clients','trainer-open-client','exit-client-view','note-open','note-edit','note-delete','note-cancel','notes-fab-toggle','notes-fab-close','notes-fab-jump','onboard-select-role','onboard-back-role','onboard-skip-profile','onboard-demo-step','onboard-demo-toggle','onboard-demo-replay']);
+const READ_ONLY_SAFE_ACTIONS=new Set(['coach-plan-select','coach-plan-retry','coach-plan-edit-workout','account-coach-plan','retry-connect','firebase-login','firebase-login-anyway','copy-link','disconnect','close-editor','cancel-confirm','chart-day','week-prev','week-next','week-today','cal-prev','cal-next','cal-today','cal-day','cal-log','account-view','account-settings','account-admin','account-refresh','account-switch','account-add','account-forget','dashboard-shift','dashboard-today','dashboard-pick-date','day-prev','day-next','view-workout-day','export','trainer-clients-toggle','trainer-clients-close','trainer-refresh-clients','trainer-open-client','exit-client-view','note-open','note-edit','note-delete','note-cancel','notes-fab-toggle','notes-fab-close','notes-fab-jump','onboard-select-role','onboard-back-role','onboard-skip-profile','onboard-demo-step','onboard-demo-toggle','onboard-demo-replay']);
 async function action(el,e){const a=el.dataset.action;if(el.closest('.account-menu')&&!['account-switch','account-add','account-forget'].includes(a))state.accountOpen=false;if(state.busy&&!['cancel-confirm','notes-fab-close'].includes(a))return;if(['local','demo'].includes(a))throw Error('Cần đăng nhập Firebase để sử dụng.');if(!READ_ONLY_SAFE_ACTIONS.has(a)){if(!writable({profile:['new-profile','estimate-energy','admin-refresh','admin-owner','onboard-confirm-role','settings-switch-role'].includes(a)||el.closest('#entry-form')&&editorContext?.table==='WebProfile'}))return;}
   if(a==='onboard-select-role'){
     state.onboardingRole=el.dataset.role==='trainer'?'trainer':'client';
@@ -1261,6 +1279,7 @@ async function action(el,e){const a=el.dataset.action;if(el.closest('.account-me
   if(a==='account-view'||a==='account-settings'){closeAccount();if(route()==='settings')return render();location.hash='settings';return;}
   if(a==='account-admin'){closeAccount();location.hash='admin';return;}
   if(a==='account-coach-plan'){closeAccount();if(state.coachPlan?.status==='ready')state.coachPlan.status='idle';if(location.hash==='#coach-plan')render();else location.hash='coach-plan';return;}
+  if(a==='coach-plan-select'){if(state.coachPlan&&isValidLogDate(el.dataset.date))selectCoachPlanTab(el.dataset.date,{focusTab:false,scroll:true});return;}
   if(a==='coach-plan-retry'){if(state.coachPlan)state.coachPlan.status='idle';render();return;}
   if(a==='coach-plan-edit-workout'){if(!coachPlanAllowed()||!isValidLogDate(el.dataset.date))return;state.date=el.dataset.date;location.hash='gym';ensureRange(state.date);return;}
   if(a==='account-refresh'){closeAccount();return refreshData();}
@@ -1459,7 +1478,9 @@ document.addEventListener('keydown',e=>{
   }
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const m=document.querySelector('.row-menu[open]');if(m){m.open=false;m.querySelector('summary')?.focus();}}});
-document.addEventListener('input',e=>{const t=e.target;if(t.closest?.('.coach-plan-note-form')&&state.coachPlan&&t.name==='notes')state.coachPlan.drafts[t.closest('form').dataset.date]=t.value;});
+document.addEventListener('keydown',e=>{const tab=e.target.closest?.('.coach-plan-tab');if(!tab||route()!=='coach-plan'||!state.coachPlan)return;const tabs=[...document.querySelectorAll('.coach-plan-tab')],i=tabs.indexOf(tab);if(i<0)return;let n=-1;if(e.key==='ArrowDown'||e.key==='ArrowRight')n=(i+1)%tabs.length;else if(e.key==='ArrowUp'||e.key==='ArrowLeft')n=(i-1+tabs.length)%tabs.length;else if(e.key==='Home')n=0;else if(e.key==='End')n=tabs.length-1;if(n<0)return;e.preventDefault();const date=tabs[n].dataset.date;selectCoachPlanTab(date,{focusTab:true,scroll:true});});
+document.addEventListener('beforematch',e=>{if(route()!=='coach-plan')return;const panel=e.target.closest?.('.coach-plan-panel[data-date]');if(panel&&state.coachPlan&&panel.dataset.date!==state.coachPlan.selectedDate){selectCoachPlanTab(panel.dataset.date,{focusTab:false,scroll:false});}});
+document.addEventListener('input',e=>{const t=e.target;if(t.id==='coach-plan-date'&&state.coachPlan)state.coachPlan.addDate=t.value;if(t.closest?.('.coach-plan-note-form')&&state.coachPlan&&t.name==='notes')state.coachPlan.drafts[t.closest('form').dataset.date]=t.value;});
 document.addEventListener('submit',e=>{if(e.target.id==='coach-plan-add-form'){e.preventDefault();void saveCoachPlanEntry({date:e.target.elements.date.value},true);return;}if(e.target.classList?.contains('coach-plan-note-form')){e.preventDefault();void saveCoachPlanEntry({date:e.target.dataset.date,notes:e.target.elements.notes.value.trim()});return;}if(e.target.id==='entry-form')submitEntry(e);if(e.target.id==='note-form')submitNote(e);if(e.target.id==='notes-fab-form')submitNotesFab(e);});
 async function handleAdminChange(t){
   const repo=state.repo;
@@ -1495,7 +1516,7 @@ async function handleAdminChange(t){
   }
   finally{state.busy=false;if(state.repo===repo)render();}
 }
-document.addEventListener('change',e=>{const t=e.target;if(t.classList?.contains('admin-role-select')||t.classList?.contains('admin-trainer-select')){void handleAdminChange(t);return;}if(t.id==='dashboard-date'){try{state.dashboardDate=chooseDashboardDate(t.value,today(),{allowFuture:canWriteNotes()});render();ensureDashboardRange();}catch(e){toast(e.message,true);}return;}if(t.id==='migration-file'){selectImport(t.files[0]);return;}if(t.closest('#entry-form')){updateForm();saveDraft();return;}if(t.id==='log-date'){if(!t.value)return;state.date=t.value;render();return ensureRange(state.date);}if(t.id==='progress-exercise'){state.exercise=t.value;return render();}if(t.id==='cal-month'){calendarLoader.load().then(cal=>{if(cal.validMonth(t.value)&&(canWriteNotes()||t.value<=cal.monthOf(today()))){clearNoteHighlight();state.calMonth=t.value;state.calDay=null;render();ensureRange(cal.shiftMonth(t.value,-1)+'-01');}}).catch(err=>toast(err.message,true));return;}});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='coach-plan-date'&&state.coachPlan){state.coachPlan.addDate=t.value;return;}if(t.classList?.contains('admin-role-select')||t.classList?.contains('admin-trainer-select')){void handleAdminChange(t);return;}if(t.id==='dashboard-date'){try{state.dashboardDate=chooseDashboardDate(t.value,today(),{allowFuture:canWriteNotes()});render();ensureDashboardRange();}catch(e){toast(e.message,true);}return;}if(t.id==='migration-file'){selectImport(t.files[0]);return;}if(t.closest('#entry-form')){updateForm();saveDraft();return;}if(t.id==='log-date'){if(!t.value)return;state.date=t.value;render();return ensureRange(state.date);}if(t.id==='progress-exercise'){state.exercise=t.value;return render();}if(t.id==='cal-month'){calendarLoader.load().then(cal=>{if(cal.validMonth(t.value)&&(canWriteNotes()||t.value<=cal.monthOf(today()))){clearNoteHighlight();state.calMonth=t.value;state.calDay=null;render();ensureRange(cal.shiftMonth(t.value,-1)+'-01');}}).catch(err=>toast(err.message,true));return;}});
 document.addEventListener('compositionstart',e=>{if(e.target.id==='history-search')searchComposing=true;if(e.target.id==='notes-fab-text')notesFabComposing=true;});
 document.addEventListener('compositionend',e=>{if(e.target.id==='history-search'){searchComposing=false;setHistorySearch(e.target.value);}if(e.target.id==='notes-fab-text')notesFabComposing=false;});
 document.addEventListener('keydown',e=>{
