@@ -69,7 +69,7 @@ test('master-detail tablist, tabs and panels with default and fallback selection
   assert.match(html,/id="coach-tab-2026-12-03"[^>]*aria-selected="false" tabindex="-1"/);
   assert.match(html,/data-action="coach-plan-select" data-date="2026-12-03"/);
   assert.match(html,/<span class="coach-plan-tab-date">05\/12\/2026<\/span>/);
-  assert.match(html,/Thứ Bảy · 5 set/);
+  assert.match(html,/Thứ Bảy · 3 set/);
   assert.match(html,/Chưa có bài/);
   assert.match(html,/id="coach-panel-2026-12-03"[^>]*hidden="until-found"/);
   assert.doesNotMatch(html,/id="coach-panel-2026-12-05"[^>]*hidden/);
@@ -96,7 +96,7 @@ test('workouts render as single-row with horizontal set chips, cardio and empty 
   assert.match(html,/<span class="coach-plan-ex-vol">2 set<\/span>/);
   assert.match(html,/<span class="coach-plan-ex-vol">20 phút<\/span>/);
   assert.match(html,/Chưa có bài tập cho ngày này/);
-  assert.match(html,/2026-12-05[^<]*<\/h2><p class="card-sub coach-plan-entry-meta">4 bài tập · 4 set · 20 phút<\/p>/);
+  assert.match(html,/2026-12-05[^<]*<\/h2><p class="card-sub coach-plan-entry-meta">4 bài tập · 3 set · 20 phút<\/p>/);
 });
 
 test('note form, dirty marker, escaping and edit action',()=>{

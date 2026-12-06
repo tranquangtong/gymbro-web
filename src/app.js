@@ -721,6 +721,24 @@ async function loadCoachPlan(){
   }
   if(route()==='coach-plan')render();
 }
+function selectCoachPlanTab(date,{focusTab=false,scroll=true}={}){
+  const plan=state.coachPlan;
+  if(!plan)return;
+  plan.selectedDate=date;plan.message='';plan.error='';
+  const tablist=document.querySelector('.coach-plan-tablist');
+  if(!tablist){render();return;}
+  const st=document.querySelector('.coach-plan-status');
+  if(st){
+    st.textContent='';
+    const err=st.nextElementSibling;
+    if(err?.matches('.form-note.error'))err.remove();
+  }
+  document.querySelectorAll('.coach-plan-tab').forEach(tab=>{const sel=tab.dataset.date===date;tab.setAttribute('aria-selected',sel?'true':'false');tab.tabIndex=sel?0:-1;});
+  document.querySelectorAll('.coach-plan-panel').forEach(panel=>{if(panel.dataset.date===date)panel.removeAttribute('hidden');else panel.setAttribute('hidden','until-found');});
+  const target=document.querySelector(`.coach-plan-tab[data-date="${date}"]`);
+  if(focusTab)target?.focus();
+  if(scroll)target?.scrollIntoView({block:'nearest',inline:'nearest'});
+}
 async function saveCoachPlanEntry({date,notes},addOnly=false){
   const repo=state.repo,plan=state.coachPlan;
   if(state.busy||!plan||!coachPlanAllowed()||plan.saving||!writable())return;
@@ -731,7 +749,7 @@ async function saveCoachPlanEntry({date,notes},addOnly=false){
   try{
     const res=await repo.saveCoachPlan(addOnly?{date,addOnly:true}:{date,notes});
     if(state.repo!==repo||state.coachPlan!==plan)return;
-    plan.selectedDate=date;if(!addOnly)delete plan.drafts[date];
+    if(addOnly)plan.selectedDate=date;else delete plan.drafts[date];
     plan.saving='';plan.message=addOnly?(res?.added===false?'Ngày này đã có trong giáo án.':'Đã thêm buổi '+dateLabel(date)+'.'):'Đã lưu ghi chú '+dateLabel(date)+'.';
     plan.status='idle';
   }catch(e){
@@ -1261,7 +1279,7 @@ async function action(el,e){const a=el.dataset.action;if(el.closest('.account-me
   if(a==='account-view'||a==='account-settings'){closeAccount();if(route()==='settings')return render();location.hash='settings';return;}
   if(a==='account-admin'){closeAccount();location.hash='admin';return;}
   if(a==='account-coach-plan'){closeAccount();if(state.coachPlan?.status==='ready')state.coachPlan.status='idle';if(location.hash==='#coach-plan')render();else location.hash='coach-plan';return;}
-  if(a==='coach-plan-select'){if(state.coachPlan&&isValidLogDate(el.dataset.date)){state.coachPlan.selectedDate=el.dataset.date;state.coachPlan.message='';state.coachPlan.error='';render();document.querySelector('.coach-plan-tab[aria-selected="true"]')?.scrollIntoView({block:'nearest',inline:'nearest'});}return;}
+  if(a==='coach-plan-select'){if(state.coachPlan&&isValidLogDate(el.dataset.date))selectCoachPlanTab(el.dataset.date,{focusTab:false,scroll:true});return;}
   if(a==='coach-plan-retry'){if(state.coachPlan)state.coachPlan.status='idle';render();return;}
   if(a==='coach-plan-edit-workout'){if(!coachPlanAllowed()||!isValidLogDate(el.dataset.date))return;state.date=el.dataset.date;location.hash='gym';ensureRange(state.date);return;}
   if(a==='account-refresh'){closeAccount();return refreshData();}
@@ -1460,8 +1478,8 @@ document.addEventListener('keydown',e=>{
   }
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){const m=document.querySelector('.row-menu[open]');if(m){m.open=false;m.querySelector('summary')?.focus();}}});
-document.addEventListener('keydown',e=>{const tab=e.target.closest?.('.coach-plan-tab');if(!tab||route()!=='coach-plan'||!state.coachPlan)return;const tabs=[...document.querySelectorAll('.coach-plan-tab')],i=tabs.indexOf(tab);if(i<0)return;let n=-1;if(e.key==='ArrowDown'||e.key==='ArrowRight')n=(i+1)%tabs.length;else if(e.key==='ArrowUp'||e.key==='ArrowLeft')n=(i-1+tabs.length)%tabs.length;else if(e.key==='Home')n=0;else if(e.key==='End')n=tabs.length-1;if(n<0)return;e.preventDefault();const date=tabs[n].dataset.date;state.coachPlan.selectedDate=date;state.coachPlan.message='';state.coachPlan.error='';render();const next=document.querySelector(`.coach-plan-tab[data-date="${date}"]`);next?.focus();next?.scrollIntoView({block:'nearest',inline:'nearest'});});
-document.addEventListener('beforematch',e=>{if(route()!=='coach-plan')return;const panel=e.target.closest?.('.coach-plan-panel[data-date]');if(panel&&state.coachPlan&&panel.dataset.date!==state.coachPlan.selectedDate){state.coachPlan.selectedDate=panel.dataset.date;render();}});
+document.addEventListener('keydown',e=>{const tab=e.target.closest?.('.coach-plan-tab');if(!tab||route()!=='coach-plan'||!state.coachPlan)return;const tabs=[...document.querySelectorAll('.coach-plan-tab')],i=tabs.indexOf(tab);if(i<0)return;let n=-1;if(e.key==='ArrowDown'||e.key==='ArrowRight')n=(i+1)%tabs.length;else if(e.key==='ArrowUp'||e.key==='ArrowLeft')n=(i-1+tabs.length)%tabs.length;else if(e.key==='Home')n=0;else if(e.key==='End')n=tabs.length-1;if(n<0)return;e.preventDefault();const date=tabs[n].dataset.date;selectCoachPlanTab(date,{focusTab:true,scroll:true});});
+document.addEventListener('beforematch',e=>{if(route()!=='coach-plan')return;const panel=e.target.closest?.('.coach-plan-panel[data-date]');if(panel&&state.coachPlan&&panel.dataset.date!==state.coachPlan.selectedDate){selectCoachPlanTab(panel.dataset.date,{focusTab:false,scroll:false});}});
 document.addEventListener('input',e=>{const t=e.target;if(t.id==='coach-plan-date'&&state.coachPlan)state.coachPlan.addDate=t.value;if(t.closest?.('.coach-plan-note-form')&&state.coachPlan&&t.name==='notes')state.coachPlan.drafts[t.closest('form').dataset.date]=t.value;});
 document.addEventListener('submit',e=>{if(e.target.id==='coach-plan-add-form'){e.preventDefault();void saveCoachPlanEntry({date:e.target.elements.date.value},true);return;}if(e.target.classList?.contains('coach-plan-note-form')){e.preventDefault();void saveCoachPlanEntry({date:e.target.dataset.date,notes:e.target.elements.notes.value.trim()});return;}if(e.target.id==='entry-form')submitEntry(e);if(e.target.id==='note-form')submitNote(e);if(e.target.id==='notes-fab-form')submitNotesFab(e);});
 async function handleAdminChange(t){

@@ -74,7 +74,7 @@ function renderEntry(item,{esc,dateLabel,saving,noteDrafts}){
   const dirty=hasDraft&&noteDrafts[item.date]!==item.notes;
   const {totalSets,totalMin}=totalsOf(item);
   const metaParts=[`${item.workouts.length} bài tập`,...(totalSets?[totalSets+' set']:[]),...(totalMin?[totalMin+' phút']:[])];
-  const workouts=item.workouts.length?`<ol class="coach-plan-workouts">${item.workouts.map((w,i)=>renderWorkout(w,i,esc)).join('')}</ol>`:'<p class="card-sub">Chưa có bài tập cho ngày này.</p>';
+  const workouts=item.workouts.length?`<ol class="coach-plan-workouts">${item.workouts.map((w,i)=>renderWorkout(w,i,esc)).join('')}</ol>`:'<p class="card-sub">Chưa có bài tập cho ngày này</p>';
   return `<section class="card coach-plan-entry" data-date="${esc(item.date)}" aria-labelledby="coach-h-${esc(item.date)}"><div class="card-head coach-plan-entry-head"><div><h2 id="coach-h-${esc(item.date)}">${esc(dateLabel(item.date,true))}</h2><p class="card-sub coach-plan-entry-meta">${esc(metaParts.join(' · '))}</p></div><button type="button" class="button small" data-action="coach-plan-edit-workout" data-date="${esc(item.date)}">Sửa trong Tập luyện</button></div>${workouts}<form class="coach-plan-note-form" data-date="${esc(item.date)}"><div class="coach-plan-note-head"><div class="coach-plan-note-label-wrap"><label for="${esc(id)}">Ghi chú buổi tập</label>${dirty?'<span class="coach-plan-dirty">Chưa lưu</span>':''}</div><button type="submit" class="button primary small"${busy?' disabled aria-busy="true"':''}>${busy?'Đang lưu…':'Lưu ghi chú'}</button></div><textarea id="${esc(id)}" name="notes" rows="2" maxlength="2000" placeholder="Ghi nhận cảm giác tập, chỉnh kỹ thuật hoặc lưu ý cho buổi sau"${busy?' disabled':''}>${esc(draft)}</textarea></form></section>`;
 }
 
