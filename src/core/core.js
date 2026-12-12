@@ -8,7 +8,7 @@ export const SCHEMAS = {
 };
 export const MEALS = { breakfast:'Bữa sáng', lunch:'Bữa trưa', dinner:'Bữa tối', snack:'Bữa phụ' };
 export const KINDS = { strength:'Tạ ngoài', assisted:'Có trợ lực', bodyweight:'Trọng lượng cơ thể', cardio:'Cardio', rest:'Ngày nghỉ' };
-export const EXERCISES = ['Kneeling easy chin-up','Lat pulldown','Reverse grip lat pulldown','Seated cable row','Incline bench press','Chest press','Machine chest fly','Reverse pec deck fly','Hex press','Incline hex press','Standing high-to-low chest fly','Dumbbell shoulder press','Cable shoulder press','Lateral raise','Biceps curl','Cable biceps curl','Triceps pushdown','Leg press','Leg curl','Leg extension','Squat','Steep walking','Đi bộ','Đạp xe','Bắn cung','Roman chair (lưng dưới)'];
+export const EXERCISES = ['Kneeling easy chin-up','Lat pulldown','Reverse grip lat pulldown','Seated cable row','Incline bench press','Chest press','Machine chest fly','Reverse pec deck fly','Hex press','Incline hex press','Standing high-to-low chest fly','Dumbbell shoulder press','Cable shoulder press','Cable face pull','Lateral raise','Biceps curl','Cable biceps curl','Triceps pushdown','Leg press','Leg curl','Leg extension','Squat','Đi bộ','Đạp xe','Bắn cung','Roman chair (lưng dưới)'];
 export const uid = () => globalThis.crypto.randomUUID();
 export const today = () => new Intl.DateTimeFormat('en-CA',{timeZone:TIMEZONE,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 export function isValidLogDate(date) {
@@ -37,7 +37,8 @@ const EXERCISE_ALIASES=new Map([
 // Preserve the parser's existing write-time aliases. Use the broader key for display and lookup.
 export const exerciseName=name=>EXERCISE_ALIASES.get(norm(name))??name;
 const compactExerciseKey=name=>norm(name).replace(/(?:flyes|flys|flye|flies)\b/g,'fly').replace(/ /g,'');
-const EXERCISE_KEY_ALIASES=new Map([...EXERCISE_ALIASES,['pull down','Lat pulldown']]
+const EXERCISE_KEY_ALIASES=new Map([...EXERCISE_ALIASES,
+  ['pull down','Lat pulldown'],['steep walking','Đi bộ'],['shoulder cable face pull','Cable face pull']]
   .map(([alias,name])=>[compactExerciseKey(alias),compactExerciseKey(name)]));
 export function exerciseKey(name){
   const key=compactExerciseKey(name);

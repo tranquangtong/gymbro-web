@@ -4,7 +4,7 @@ const choicesCache=new WeakMap();
 const noExercises=[];
 const builtIns=new Map(EXERCISES.map(name=>{
   const key=exerciseKey(name);
-  const kind=name==='Kneeling easy chin-up'?'assisted':/^Roman chair/.test(name)?'bodyweight':['Steep walking','Đi bộ','Đạp xe','Bắn cung'].includes(name)?'cardio':'strength';
+  const kind=name==='Kneeling easy chin-up'?'assisted':/^Roman chair/.test(name)?'bodyweight':['Đi bộ','Đạp xe','Bắn cung'].includes(name)?'cardio':'strength';
   return [key,{key,name,kind,recent:false}];
 }));
 
@@ -42,7 +42,7 @@ export function exerciseChoices(rows=[],date='9999-12-31',exercises=noExercises)
     if(!choices.has(key))choices.set(key,choice);
   }
   for(const [key,choice] of builtIns){
-    if(!choices.has(key))choices.set(key,{...choice});
+    if(!choices.has(key)&&!aliases.has(key))choices.set(key,{...choice});
   }
   const result=[...choices.values()];
   if(cacheable){
