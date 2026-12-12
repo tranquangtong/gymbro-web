@@ -218,6 +218,7 @@ body:has(.floating-log-actions) .toast,body:has(.floating-log-actions) .update-b
 .energy-chart .energy-target-label{font-size:13px;font-weight:600;fill:var(--ink);paint-order:stroke fill;stroke:var(--surface);stroke-width:4}
 .burn-axis-line{stroke:var(--gym-text);stroke-width:1;opacity:.5}
 .today-highlight{fill:var(--accent-tint);stroke:none}
+.selected-highlight{fill:none;stroke:var(--accent);stroke-width:1.5}
 .intake-bar{fill:var(--accent-soft)}
 .intake-bar.today{fill:var(--accent)}
 .intake-bar.partial{opacity:.6}
