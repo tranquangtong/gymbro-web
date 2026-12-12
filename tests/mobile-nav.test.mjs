@@ -35,3 +35,21 @@ test('other tabs, the top of the page and desktop keep default link behaviour',(
   for(const options of [{target:'dashboard'},{scrollTop:0},{phone:false}])
     assert.deepEqual(tapTab(options),{prevented:false,scrolled:null});
 });
+
+test('eat and gym date toolbar offers a Today button that read-only viewers can use',async()=>{
+  const quickDate=app.match(/^function quickDate\(\)\{.*\}$/m)?.[0];
+  assert.ok(quickDate,'quickDate exists');
+  const render=date=>new Function('state','today','button','dateFilter',quickDate+'return quickDate();')(
+    {date},()=>'2026-03-10',(text,action,cls,ico,extra)=>`<button data-action="${action}" data-icon="${ico}" ${extra}>${text}</button>`,()=>'<label></label>');
+  assert.match(render('2026-03-10'),/data-action="day-today" data-icon="calendar" aria-pressed="true">Hôm nay</);
+  assert.match(render('2026-03-01'),/data-action="day-today"[^>]*aria-pressed="false"/);
+  assert.match(app,/READ_ONLY_SAFE_ACTIONS=new Set\(\[[^\]]*'day-today'/);
+
+  const handler=app.match(/^  if\(a==='day-today'\)\{.*\}$/m)?.[0];
+  assert.ok(handler,'day-today handler exists');
+  const state={date:'2026-03-01'},calls=[];
+  await new Function('a','state','today','render','ensureRange',handler)(
+    'day-today',state,()=>'2026-03-10',()=>calls.push('render'),async date=>calls.push(date));
+  assert.equal(state.date,'2026-03-10');
+  assert.deepEqual(calls,['render','2026-03-10']);
+});
