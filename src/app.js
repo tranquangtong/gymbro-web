@@ -1670,5 +1670,15 @@ function initScrollTop(){
   });
 }
 
+// Phones: tapping the bottom-bar tab you are already on scrolls its page back to the top.
+document.addEventListener('click',e=>{
+  const link=e.target.closest?.('.nav-link[data-route]');
+  if(!link||!phoneChart.matches||link.dataset.route!==route())return;
+  const shell=$('.shell');
+  if(!shell||shell.scrollTop<=0)return;
+  e.preventDefault();
+  shell.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
+});
+
 installDialogViewport();
 initScrollTop();

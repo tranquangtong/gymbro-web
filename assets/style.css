@@ -1453,8 +1453,8 @@ body:has(.floating-log-actions):not(:has(.day-row .floating-log-actions)) .scrol
   .scroll-top{background:var(--glass);border-color:var(--glass-line);-webkit-backdrop-filter:var(--glass-filter);backdrop-filter:var(--glass-filter);box-shadow:var(--glass-rim),var(--glass-drop)}
 }
 @media (max-width:620px){
-  .scroll-top{right:calc(16px + env(safe-area-inset-right));bottom:calc(84px + env(safe-area-inset-bottom))}
-  body:has(.floating-log-actions) .scroll-top{bottom:calc(152px + env(safe-area-inset-bottom))}
+  /* Phones scroll to top by tapping the active bottom-bar tab instead. */
+  .scroll-top{display:none}
 }
 @media (prefers-reduced-motion:no-preference){
   .scroll-top{transition:opacity .2s ease,transform .2s ease,visibility .2s ease,border-color .15s,color .15s}
@@ -1685,8 +1685,13 @@ body:has(dialog[open]) .notes-fab-btn{opacity:0;visibility:hidden;pointer-events
 .notes-inbox-text{font-size:14px;line-height:1.5;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 .note-jump-highlight{border-radius:12px;box-shadow:0 0 0 3px var(--note-fab-border),0 0 0 6px color-mix(in srgb,var(--note-fab) 45%,transparent);background-color:var(--note-fab-tint)}
 @media (max-width:620px){
-  .notes-fab-root{--notes-left:calc(16px + env(safe-area-inset-left));--notes-bottom:calc(84px + env(safe-area-inset-bottom));--notes-panel-left:calc(10px + env(safe-area-inset-left));--notes-panel-bottom:calc(12px + env(safe-area-inset-bottom))}
+  .notes-fab-root{--notes-left:calc(env(safe-area-inset-left) - 28px);--notes-bottom:calc(84px + env(safe-area-inset-bottom));--notes-panel-left:calc(10px + env(safe-area-inset-left));--notes-panel-bottom:calc(12px + env(safe-area-inset-bottom))}
   body:has(.floating-log-actions) .notes-fab-root{--notes-bottom:calc(152px + env(safe-area-inset-bottom))}
+  /* Docked half off the left edge; the icon and badge stay in the visible half, ::after keeps a 44px tap width. */
+  .notes-fab-btn{justify-items:end;padding-right:4px;box-shadow:0 4px 14px #1d27302e}
+  .notes-fab-btn svg{width:21px;height:21px}
+  .notes-fab-btn::after{content:"";position:absolute;top:0;bottom:0;left:50%;right:-16px}
+  .notes-fab-badge{top:-8px;right:-8px;box-shadow:0 0 0 2px var(--surface),0 2px 6px #00000033}
   .notes-fab-panel{right:calc(10px + env(safe-area-inset-right));width:auto;max-width:none;max-height:min(78dvh,calc(var(--dialog-viewport,100dvh) - env(safe-area-inset-top) - 24px))}
   .notes-fab-root[data-mode="trainer"] .notes-fab-panel{height:min(78dvh,calc(var(--dialog-viewport,100dvh) - env(safe-area-inset-top) - 24px))}
   .notes-fab-body{padding-bottom:calc(16px + env(safe-area-inset-bottom))}
