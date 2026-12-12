@@ -1,6 +1,7 @@
+import {shiftDate,dateLabel} from '../src/core/core.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {macroProgress,energyDays,renderMacroDials,renderEnergyChart,renderEnergyChartCompact,updateCompactChartSelection,energyStats,chooseDashboardDate,dashboardDay,energyScales,energyFocusDate,focusEnergyChart,energyHero,renderEnergyHero} from '../src/ui/dashboard.js';
+import {macroProgress,energyDays,chartEndDate,renderMacroDials,renderEnergyChart,renderEnergyChartCompact,updateCompactChartSelection,energyStats,chooseDashboardDate,dashboardDay,energyScales,energyFocusDate,focusEnergyChart,energyHero,renderEnergyHero} from '../src/ui/dashboard.js';
 import {validatePersonalProfile} from '../src/data/access.js';
 import {cleanRecord} from '../src/core/migration.js';
 const day='2026-10-30';
@@ -198,4 +199,24 @@ test('Phone chart selection updates only the readout and compact SVG in place wi
  assert.match(readout.innerHTML,/Hôm nay<\/strong>/);
  assert.doesNotMatch(wrap.innerHTML,/class="today-highlight"/,'today uses the glass capsule when selected');
  assert.equal(updateCompactChartSelection({querySelector:()=>null},days,{currentDate:day}),false);
+});
+
+test('chart keeps today on the right while the selected day is inside the recent window',()=>{
+ for(const offset of [0,-1,-11]){
+  const selected=shiftDate(day,offset),days=energyDays({WebMeals:[meal()]},chartEndDate(selected,day));
+  assert.equal(days.at(-1).date,day);assert.ok(days.some(d=>d.date===selected));
+  const opts={currentDate:day,selectedDate:selected};
+  assert.match(renderEnergyChartCompact(days,opts),new RegExp(`<strong>${dateLabel(selected)}`));
+  const desktop=renderEnergyChart(days,opts);
+  assert.match(desktop,new RegExp(`data-focus-date="${selected}"`));
+  if(offset)assert.match(desktop,new RegExp(`class="selected-highlight" data-date="${selected}"`));
+  else assert.doesNotMatch(desktop,/selected-highlight/);
+ }
+});
+test('chart window moves only for days older than the recent window or in the future',()=>{
+ for(const offset of [-12,-30,1]){
+  const selected=shiftDate(day,offset);
+  assert.equal(chartEndDate(selected,day),selected);
+  assert.equal(energyDays({WebMeals:[]},chartEndDate(selected,day)).at(-1).date,selected);
+ }
 });

@@ -3,7 +3,7 @@ import {withTimeout,TRANSIENT} from './data/timeout.js';
 import {installDialogViewport} from './ui/dialog-viewport.js';
 import {walkingSettings,applyWalkingSettings,isWalking} from './core/walking.js';
 import {estimateWorkoutBatch,recalculateLegacyWorkouts,workoutWeight} from './core/workout-kcal.js';
-import {DASHBOARD_DAYS,macroProgress,energyDays,dashboardDay,chooseDashboardDate,renderMacroDials,renderEnergyChart,renderEnergyChartCompact,updateCompactChartSelection,renderWorkoutInsight,previousSessionIndex,focusEnergyChart,energyHero,renderEnergyHero} from './ui/dashboard.js';
+import {DASHBOARD_DAYS,macroProgress,energyDays,dashboardDay,chooseDashboardDate,chartEndDate,renderMacroDials,renderEnergyChart,renderEnergyChartCompact,updateCompactChartSelection,renderWorkoutInsight,previousSessionIndex,focusEnergyChart,energyHero,renderEnergyHero} from './ui/dashboard.js';
 import {notesForDate,notesForTarget,upcomingNotes,renderDayNotesCard,renderUpcomingNotesCard,renderLogNotes,renderTrainerClientsMenu,renderTrainerClientsNav,renderAdminUsersList,formatClientLoadProgress,renderClientLoadOverlay} from './ui/roles-ui.js';
 import {notesSeenKey,readNotesSeen,writeNotesSeen,isNoteUnread,countUnreadNotes,unreadNoteIds,latestNoteTimestamp,groupClientNotes,formatBadgeCount,canEnterToSend,trainerComposerHint,shouldSubmitOnEnter,renderNotesFabButton,renderTrainerNotesHistory,renderTrainerNotesPanel,renderClientNotesPanel} from './ui/notes-fab.js';
 import {isProfileSkipped,markProfileSkipped,clearProfileSkip,canChooseOwnRole,canSwitchOwnRoleInSettings,resolveOnboardingStep,defaultOnboardingRole,roleSwitchConfirmCopy,PROFILE_DEMO_STEPS,PAUSE_SVG,PLAY_SVG,createOnboardingDemoPlayer,renderRoleStep,renderProfileStep,renderProfileReminder,renderSettingsRoleCard} from './ui/onboarding.js';
@@ -467,7 +467,7 @@ function dashboard(){
   const burned=workouts.filter(r=>r.kind!=='rest'&&num(r.kcal_burned_est)!==null),burn=burned.reduce((v,r)=>v+Number(r.kcal_burned_est),0),dials=macroProgress(meals,p);
   const canGoNext=writeNotes||!isToday;
   const dateTools=`<div class="dashboard-date-controls"><button class="icon-button" data-action="dashboard-shift" data-days="-1" aria-label="Ngày trước, ${dateLabel(shiftDate(t,-1))}">${icon('left')}</button>${button('Hôm nay','dashboard-today','','calendar',`aria-pressed="${isToday}"`)}${button('Chọn ngày','dashboard-pick-date','','calendar','aria-controls="dashboard-date"')}<button class="icon-button" data-action="dashboard-shift" data-days="1" aria-label="Ngày sau${canGoNext?', '+dateLabel(shiftDate(t,1)):''}" ${canGoNext?'':'disabled'}>${icon('right')}</button><label id="dashboard-date-field" class="dashboard-date-field" hidden><span class="sr-only">Ngày muốn xem</span><input id="dashboard-date" type="date" value="${t}" ${writeNotes?'':`max="${today()}"`} aria-label="Ngày muốn xem"></label></div>`;
-  const days=energyDays(state.data,t),chartOpts={currentDate:today(),target:num(p.kcal_target),proteinTarget:num(p.protein_target),selectedDate:state.chartDay};
+  const chartEnd=chartEndDate(t),days=energyDays(state.data,chartEnd),chartOpts={currentDate:today(),target:num(p.kcal_target),proteinTarget:num(p.protein_target),selectedDate:state.chartDay||t};
   lastDashboardChart={days,currentDate:chartOpts.currentDate,target:chartOpts.target,proteinTarget:chartOpts.proteinTarget};
   const dayNotesHtml=renderDayNotesCard({date:t,notes:notesForDate(state.data.CoachNotes,t),canEditNote,esc,dateLabel,card});
   const upcomingHtml=renderUpcomingNotesCard({notes:upcomingNotes(state.data.CoachNotes,today()),canEditNote,esc,dateLabel,card});
@@ -479,7 +479,7 @@ function dashboard(){
   dayNotesHtml+
   upcomingHtml+
   `<div class="dashboard-overview">${card('Macro '+dayName,'So với mục tiêu hiện tại, dùng chung cho mọi ngày.',renderMacroDials(dials),ro?'':button('Mục tiêu','new-profile','small','settings','data-targets="true"'),'nutrition-dashboard')}${card('Buổi tập','',`${renderWorkoutInsight(workouts)}${workouts.some(r=>r.kind!=='rest')?`<p class="form-note">${burned.length?fmt(burn)+' kcal tập luyện ước tính'+(burned.length<workouts.filter(r=>r.kind!=='rest').length?', chưa đủ số liệu':''):'Chưa ước tính kcal tập luyện'}</p>`:''}`,button('Chi tiết','view-workout-day','small','gym',`data-date="${t}"`))}</div>`+
-  card('Năng lượng & protein theo ngày',`${DASHBOARD_DAYS} ngày, từ ${dateLabel(shiftDate(t,1-DASHBOARD_DAYS))} đến ${dateLabel(t)}.`,(phoneChart.matches?renderEnergyChartCompact:renderEnergyChart)(days,chartOpts),'','energy-dashboard')+
+  card('Năng lượng & protein theo ngày',`${DASHBOARD_DAYS} ngày, từ ${dateLabel(shiftDate(chartEnd,1-DASHBOARD_DAYS))} đến ${dateLabel(chartEnd)}.`,(phoneChart.matches?renderEnergyChartCompact:renderEnergyChart)(days,chartOpts),'','energy-dashboard')+
   card('Trong ngày','',dayLog([...meals.map(r=>({table:'WebMeals',r})),...workouts.map(r=>({table:'WebWorkouts',r}))]),'','day-log-card');
 }
 function insightBody(n,week,p){const items=[];if(n.count&&n.knownKcal<n.count)items.push('Còn '+(n.count-n.knownKcal)+' món chưa có kcal. Tổng năng lượng hiện tại chỉ là phần đã ghi nhận.');if(week.sessions)items.push('Bạn đã ghi '+week.sessions+' ngày tập trong 7 ngày gần nhất. Dùng lịch sử từng bài để so sánh các buổi có cùng điều kiện.');if(!num(p.weight_kg))items.push('Thêm cân nặng theo ngày để có thêm bối cảnh khi theo dõi chin-up trợ lực.');if(!items.length)items.push('Ghi nhật ký đều trong vài buổi để dashboard có đủ dữ liệu phản ánh thói quen của bạn.');return items.map(text=>`<div class="insight">${icon('leaf')}<div><strong>Ghi chú cho hành trình</strong><p>${text}</p></div></div>`).join('');}
@@ -644,7 +644,7 @@ function resetAccountState(){
     data:emptyData(),accountProfile:{},localPending:0,connectionError:'',
     trainerClients:[],trainerClientsLoaded:false,trainerClientsLoading:false,trainerClientsOpen:false,viewingClient:null,
     adminLoaded:false,coachPlan:null,onboardingStep:null,onboardingRole:null,migration:null,
-    dashboardDate:null,date:today(),historyFrom:shiftDate(today(),-6),historyTo:today(),
+    dashboardDate:null,chartDay:null,date:today(),historyFrom:shiftDate(today(),-6),historyTo:today(),
     historyType:'all',search:'',exercise:'',
   });
   state.historyOpen.clear();state.historyTouched.clear();
@@ -829,7 +829,7 @@ async function switchToOwnRepo(){
   if(state.repo!==previous)return;
   clearOwnerDialogs();
   state.repo=repo;state.data=data;state.accountProfile=latestProfile(data.WebProfile);state.viewingClient=null;state.trainerClientsLoading=false;
-  state.connectionError='';state.initialized=true;state.dashboardDate=null;state.date=today();state.calDay=null;
+  state.connectionError='';state.initialized=true;state.dashboardDate=null;state.chartDay=null;state.date=today();state.calDay=null;
   liveSync.start(repo);render();void migrateWorkoutKcal(repo);void refreshLocalPending({defer:true});toast('Đã quay về dữ liệu của bạn.');
 }
 function noteTargetLabel(kind,id){
@@ -1223,7 +1223,7 @@ async function selectImport(file){
 
 // Cloudflare loads a recent window; older dates are paged in only when a view needs them.
 async function ensureRange(from){const repo=state.repo;if(!repo?.ensureRange)return;try{const data=await repo.ensureRange(from);if(data&&state.repo===repo){state.data=data;render();}}catch(e){toast(e.message,true);}}
-function ensureDashboardRange(){const t=state.dashboardDate||today();return ensureRange(shiftDate(t,1-DASHBOARD_DAYS));}
+function ensureDashboardRange(){const chartEnd=chartEndDate(state.dashboardDate||today());return ensureRange(shiftDate(chartEnd,1-DASHBOARD_DAYS));}
 async function exportData(){if(state.repo?.loadAll){const repo=state.repo,all=await repo.loadAll();if(state.repo===repo)state.data=all;}const data=Object.fromEntries(Object.keys(SCHEMAS).map(t=>[t,state.data[t].map(r=>cleanRecord(t,r))]));data.Archive=(state.data.Archive||[]).map(r=>cleanRecord('Archive',r));const blob=new Blob([JSON.stringify({app:'GymBro Web',version:2,mode:state.mode,exported_at:new Date().toISOString(),timezone:'Asia/Ho_Chi_Minh',data},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='gymbro-'+state.mode+'-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
 const READ_ONLY_SAFE_ACTIONS=new Set(['coach-plan-select','coach-plan-retry','coach-plan-edit-workout','account-coach-plan','retry-connect','firebase-login','firebase-login-anyway','copy-link','disconnect','close-editor','cancel-confirm','chart-day','week-prev','week-next','week-today','cal-prev','cal-next','cal-today','cal-day','cal-log','account-view','account-settings','account-admin','account-refresh','account-switch','account-add','account-forget','dashboard-shift','dashboard-today','dashboard-pick-date','day-prev','day-next','view-workout-day','export','trainer-clients-toggle','trainer-clients-close','trainer-refresh-clients','trainer-open-client','exit-client-view','note-open','note-edit','note-delete','note-cancel','notes-fab-toggle','notes-fab-close','notes-fab-jump','onboard-select-role','onboard-back-role','onboard-skip-profile','onboard-demo-step','onboard-demo-toggle','onboard-demo-replay']);
@@ -1282,8 +1282,8 @@ async function action(el,e){const a=el.dataset.action;if(el.closest('.account-me
   }
   if(a==='retry-connect'){toast('Đang kết nối lại…');return resumeFirebase();}
   if(a==='view-workout-day'){state.date=el.dataset.date||today();location.hash='gym';return;}
-  if(a==='dashboard-shift'){try{state.dashboardDate=chooseDashboardDate(shiftDate(state.dashboardDate||today(),Number(el.dataset.days)),today(),{allowFuture:canWriteNotes()});}catch(e){return toast(e.message,true);}render({resetChart:true});return ensureDashboardRange();}
-  if(a==='dashboard-today'){state.dashboardDate=null;return render({resetChart:true});}if(a==='dashboard-pick-date'){const field=$('#dashboard-date');$('#dashboard-date-field').hidden=false;field.focus();try{field.showPicker?.();}catch{}return;}
+  if(a==='dashboard-shift'){try{state.dashboardDate=chooseDashboardDate(shiftDate(state.dashboardDate||today(),Number(el.dataset.days)),today(),{allowFuture:canWriteNotes()});}catch(e){return toast(e.message,true);}state.chartDay=null;render({resetChart:true});return ensureDashboardRange();}
+  if(a==='dashboard-today'){state.dashboardDate=null;state.chartDay=null;return render({resetChart:true});}if(a==='dashboard-pick-date'){const field=$('#dashboard-date');$('#dashboard-date-field').hidden=false;field.focus();try{field.showPicker?.();}catch{}return;}
   if(a==='day-prev'||a==='day-next'){state.date=shiftDate(state.date,a==='day-prev'?-1:1);render();return ensureRange(state.date);}if(a==='new-meal'){if(route()==='dashboard'){state.date=state.dashboardDate||today();return (await getQuick()).open('meals',{date:state.date});}return (await getQuick()).open('meals');}if(a==='meal-for')return (await getQuick()).open('meals',{meal:el.dataset.meal});if(a==='food-preset')return (await getQuick()).open('meals',{text:el.dataset.food});if(a==='new-workout'){if(route()==='dashboard'){state.date=state.dashboardDate||today();return (await getQuick()).open('workouts',{date:state.date});}return (await getQuick()).open('workouts');}if(a==='new-profile')return openEditor('WebProfile',null,{date:today(),macroTargets:el.dataset.targets==='true'});if(a==='rest')return (await getQuick()).open('workouts',{text:'nghỉ',method:'text'});
   if(a==='close-editor')return closeEditor();if(a==='cancel-confirm'){if(!state.busy)$('#confirm-dialog').close();return;}
   if(a==='note-cancel')return closeNoteDialog();
@@ -1314,7 +1314,7 @@ async function action(el,e){const a=el.dataset.action;if(el.closest('.account-me
       clearClientLoad(token);
       state.repo=repo;state.data=data;state.connectionError='';state.initialized=true;state.localPending=0;state.trainerClientsLoading=false;
       state.viewingClient={uid:targetUid,email:el.dataset.email||'',display_name:el.dataset.name||''};
-      state.dashboardDate=null;state.date=today();state.calDay=null;
+      state.dashboardDate=null;state.chartDay=null;state.date=today();state.calDay=null;
       completed=true;
       liveSync.start(repo);state.historyFrom=shiftDate(today(),-29);state.historyTo=today();location.hash='history';render();
     }finally{
@@ -1567,7 +1567,7 @@ async function handleAdminChange(t){
   }
   finally{state.busy=false;if(state.repo===repo)render();}
 }
-document.addEventListener('change',e=>{const t=e.target;if(t.id==='coach-plan-date'&&state.coachPlan){state.coachPlan.addDate=t.value;return;}if(t.classList?.contains('admin-role-select')||t.classList?.contains('admin-trainer-select')){void handleAdminChange(t);return;}if(t.id==='dashboard-date'){try{state.dashboardDate=chooseDashboardDate(t.value,today(),{allowFuture:canWriteNotes()});render();ensureDashboardRange();}catch(e){toast(e.message,true);}return;}if(t.id==='migration-file'){selectImport(t.files[0]);return;}if(t.closest('#entry-form')){updateForm();saveDraft();return;}if(t.id==='log-date'){if(!t.value)return;state.date=t.value;render();return ensureRange(state.date);}if(t.id==='progress-exercise'){state.exercise=t.value;return render();}if(t.id==='cal-month'){calendarLoader.load().then(cal=>{if(cal.validMonth(t.value)&&(canWriteNotes()||t.value<=cal.monthOf(today()))){clearNoteHighlight();state.calMonth=t.value;state.calDay=null;render();ensureRange(cal.shiftMonth(t.value,-1)+'-01');}}).catch(err=>toast(err.message,true));return;}});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='coach-plan-date'&&state.coachPlan){state.coachPlan.addDate=t.value;return;}if(t.classList?.contains('admin-role-select')||t.classList?.contains('admin-trainer-select')){void handleAdminChange(t);return;}if(t.id==='dashboard-date'){try{state.dashboardDate=chooseDashboardDate(t.value,today(),{allowFuture:canWriteNotes()});state.chartDay=null;render();ensureDashboardRange();}catch(e){toast(e.message,true);}return;}if(t.id==='migration-file'){selectImport(t.files[0]);return;}if(t.closest('#entry-form')){updateForm();saveDraft();return;}if(t.id==='log-date'){if(!t.value)return;state.date=t.value;render();return ensureRange(state.date);}if(t.id==='progress-exercise'){state.exercise=t.value;return render();}if(t.id==='cal-month'){calendarLoader.load().then(cal=>{if(cal.validMonth(t.value)&&(canWriteNotes()||t.value<=cal.monthOf(today()))){clearNoteHighlight();state.calMonth=t.value;state.calDay=null;render();ensureRange(cal.shiftMonth(t.value,-1)+'-01');}}).catch(err=>toast(err.message,true));return;}});
 document.addEventListener('compositionstart',e=>{if(e.target.id==='history-search')searchComposing=true;if(e.target.id==='notes-fab-text')notesFabComposing=true;});
 document.addEventListener('compositionend',e=>{if(e.target.id==='history-search'){searchComposing=false;setHistorySearch(e.target.value);}if(e.target.id==='notes-fab-text')notesFabComposing=false;});
 document.addEventListener('keydown',e=>{
