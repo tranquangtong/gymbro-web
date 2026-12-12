@@ -1,9 +1,10 @@
 import {walkingSettings} from './walking.js';
-import {num,norm,setsOf,latestProfile,EXERCISES,exerciseKey,validExerciseGroup} from './core.js';
+import {active,num,norm,setsOf,latestProfile,EXERCISES,exerciseKey,validExerciseGroup} from './core.js';
 const round=n=>Math.round((n+1e-9)*10)/10,clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
-export const workoutWeight=(profiles,date)=>num(latestProfile(profiles||[],date).weight_kg)??num(latestProfile(profiles||[]).weight_kg);
+export const workoutWeight=(profiles,date,fallbackDate)=>num(latestProfile(profiles||[],date).weight_kg)??num(latestProfile(profiles||[],fallbackDate).weight_kg);
 const builtInNames=new Map(EXERCISES.map(name=>[exerciseKey(name),name]));
 const walking=/walk|di bo|treadmill/,cycling=/bike|cycling|bicycle|dap xe/,archery=/archery|ban cung/,running=/run|jog|chay/,elliptical=/elliptical/;
+const insufficientDetails='Chưa đủ sets/reps hoặc phút cardio để ước tính.';
 
 function libraryExercise(key,exercises){
  return exercises.find(entry=>exerciseKey(entry.name)===key)||
@@ -109,10 +110,36 @@ export function estimateWorkoutBatch(rows,{weight,sessionMinutes=null,overwrite=
  const remaining=session===null?null:session-fixed;
  return entries.map(e=>{
   const r=e.row;if(!overwrite&&num(r.kcal_burned_est)!==null)return {...r};
-  if(e.minutes===null||e.minutes<=0&&r.kind!=='rest')return {...r,kcal_burned_est:'',kcal_estimation_notes:'Chưa đủ sets/reps hoặc phút cardio để ước tính.'};
+  if(e.minutes===null||e.minutes<=0&&r.kind!=='rest')return {...r,kcal_burned_est:'',kcal_estimation_notes:insufficientDetails};
   const minutes=e.assumed&&remaining!==null&&sum>0?remaining*e.minutes/sum:e.minutes;
   const mass=e.mass??w,kcal=round(e.met*3.5*mass/200*minutes),basis=e.assumed?(session===null?`giả định ${round(minutes)} phút tập + nghỉ theo số set và reps`:`phân bổ ${round(minutes)} phút từ tổng buổi ${session} phút, theo thời lượng ước tính của các set`):`${round(minutes)} phút đã ghi`;
   const source=e.source||(r.kind==='cardio'?'MET theo tốc độ/độ dốc/watts nếu có, còn lại giả định mức vừa.':r.kind==='strength'?'MET ước tính theo nhóm bài và tỷ lệ tạ/cân nặng.':'MET ước tính theo nhóm bài.');
   return {...r,kcal_burned_est:kcal,kcal_estimation_notes:r.kind==='rest'?'GymBro · ngày nghỉ · 0 kcal':`GymBro · gross kcal ≈ ${round(e.met)} MET × 3,5 × ${e.extra>0?`(${w} kg cơ thể + ${round(e.extra)} kg tạ)`:w+' kg'} / 200 × ${round(minutes)} phút; ${basis}. ${source} Độ tin cậy thấp khi dùng giả định; không gồm EPOC.${r.kind==='assisted'?' Kg máy là trợ lực, không tính như tạ nâng.':''}`};
  });
+}
+
+export function recalculateLegacyWorkouts(workouts,{profiles=[],exercises=[]}={}){
+ const days=new Map();
+ for(const row of active(workouts)){
+  if(row.kind==='rest')continue;
+  const notes=String(row.kcal_estimation_notes??'').trim(),source=norm(notes);
+  if(/\b(?:groq|ai|chatgpt|manual|thu cong|nhap tay)\b/.test(source))continue;
+  const legacy=notes.startsWith('GymBro ·')&&/\bgas legacy\b/.test(source);
+  const missing=String(row.kcal_burned_est??'').trim()===''&&(!notes||notes===insufficientDetails);
+  if(!legacy&&!missing)continue;
+  if(!days.has(row.date))days.set(row.date,[]);
+  days.get(row.date).push(row);
+ }
+ const changed=[];
+ const latestDate=profiles.reduce((latest,row)=>row.date>latest?row.date:latest,'');
+ for(const [date,dayRows] of days){
+  const weight=workoutWeight(profiles,date,latestDate);
+  if(weight===null||weight<=0||weight>500)continue;
+  const estimates=estimateWorkoutBatch(dayRows,{weight,overwrite:true,exercises});
+  estimates.forEach((row,i)=>{
+   const old=dayRows[i];
+   if(Number.isFinite(row.kcal_burned_est)&&(row.kcal_burned_est!==old.kcal_burned_est||row.kcal_estimation_notes!==old.kcal_estimation_notes))changed.push(row);
+  });
+ }
+ return changed;
 }

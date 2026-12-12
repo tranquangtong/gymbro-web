@@ -2,7 +2,7 @@ import {createResumeRetry} from './data/resume-retry.js';
 import {withTimeout,TRANSIENT} from './data/timeout.js';
 import {installDialogViewport} from './ui/dialog-viewport.js';
 import {walkingSettings,applyWalkingSettings,isWalking} from './core/walking.js';
-import {estimateWorkoutBatch,workoutWeight} from './core/workout-kcal.js';
+import {estimateWorkoutBatch,recalculateLegacyWorkouts,workoutWeight} from './core/workout-kcal.js';
 import {DASHBOARD_DAYS,macroProgress,energyDays,dashboardDay,chooseDashboardDate,renderMacroDials,renderEnergyChart,renderEnergyChartCompact,updateCompactChartSelection,renderWorkoutInsight,previousSessionIndex,focusEnergyChart,energyHero,renderEnergyHero} from './ui/dashboard.js';
 import {notesForDate,notesForTarget,upcomingNotes,renderDayNotesCard,renderUpcomingNotesCard,renderLogNotes,renderTrainerClientsMenu,renderTrainerClientsNav,renderAdminUsersList,formatClientLoadProgress,renderClientLoadOverlay} from './ui/roles-ui.js';
 import {notesSeenKey,readNotesSeen,writeNotesSeen,isNoteUnread,countUnreadNotes,unreadNoteIds,latestNoteTimestamp,groupClientNotes,formatBadgeCount,canEnterToSend,trainerComposerHint,shouldSubmitOnEnter,renderNotesFabButton,renderTrainerNotesHistory,renderTrainerNotesPanel,renderClientNotesPanel} from './ui/notes-fab.js';
@@ -297,7 +297,58 @@ function renderChrome(){
   if(banner.className!==bannerClass)banner.className=bannerClass;
   if(nextBannerHtml!==bannerHtml){banner.innerHTML=nextBannerHtml;bannerHtml=nextBannerHtml;}
 }
-async function load(options={}){if(!state.repo){state.data=emptyData();return;}if(await loadCurrentData(state,options)){if(state.mode==='firebase'){if(state.repo.ownerUid===state.repo.uid)state.accountProfile=latestProfile(state.data.WebProfile);state.connectionError='';state.initialized=true;}}}
+async function load(options={}){if(!state.repo){state.data=emptyData();return;}if(await loadCurrentData(state,options)){if(state.mode==='firebase'){if(state.repo.ownerUid===state.repo.uid)state.accountProfile=latestProfile(state.data.WebProfile);state.connectionError='';state.initialized=true;void migrateWorkoutKcal(state.repo);}}}
+
+const workoutKcalFormulaVersion='2.40.2';
+const workoutKcalMigrated=new Set(),workoutKcalMigrating=new Set();
+async function migrateWorkoutKcal(repo){
+  const canMigrate=()=>state.repo===repo&&state.connected&&state.initialized&&!repo.readOnly
+    &&repo.s.auth.currentUser?.uid===repo.uid&&sessionValid(repo.s.sessionExpiresAt)&&navigator.onLine!==false;
+  if(!canMigrate())return;
+  const scope='gymbro.v2.workoutKcalMigrated.'+BACKEND.kind+'.'+repo.ownerUid;
+  if(workoutKcalMigrated.has(scope)||workoutKcalMigrating.has(scope))return;
+  try{if(localStorage.getItem(scope)===workoutKcalFormulaVersion)return;}catch{}
+  const {WebProfile,ExerciseLibrary:exercises=[],WebWorkouts}=state.data;
+  const through=today();
+  const profiles=active(WebProfile).filter(row=>row.date<=through);
+  const weights=profiles.map(row=>num(row.weight_kg));
+  const validWeight=weight=>weight>0&&weight<=500;
+  if(!weights.some(validWeight))return;
+  workoutKcalMigrating.add(scope);
+  let saved=false;
+  try{
+    // D1's regular load only covers recent logs. Page through the workouts without widening the meal window.
+    const workouts=repo.page?(await repo.page('WebWorkouts',{to:through})).rows:WebWorkouts.filter(row=>row.date<=through);
+    const changed=recalculateLegacyWorkouts(workouts,{profiles,exercises});
+    for(let offset=0;offset<changed.length;offset+=100){
+      if(!canMigrate())return;
+      const batch=changed.slice(offset,offset+100).map(row=>{
+        const revision=row._originalUpdatedAt??row._revision??row.updated_at;
+        const updated_at=new Date(Math.max(Date.now(),(Date.parse(revision)||0)+1)).toISOString();
+        return {...row,_originalUpdatedAt:revision,updated_at};
+      });
+      await repo.saveMany('WebWorkouts',batch);
+      saved=true;
+    }
+    if(canMigrate()&&weights.every(validWeight)){
+      workoutKcalMigrated.add(scope);
+      try{localStorage.setItem(scope,workoutKcalFormulaVersion);}catch{}
+    }
+  }catch(e){
+    console.warn('Workout kcal migration will retry after the next load.',e.message);
+  }finally{
+    try{
+      if(saved&&canMigrate()){
+        const {WebWorkouts}=await repo.load();
+        if(canMigrate()){state.data.WebWorkouts=WebWorkouts;render();}
+      }
+    }catch(e){
+      console.warn('Could not refresh migrated workout kcal.',e.message);
+    }finally{
+      workoutKcalMigrating.delete(scope);
+    }
+  }
+}
 function appLink(){return location.origin+location.pathname;}
 // Sign-in screen. Inside an in-app browser (e.g. Zalo) Google sign-in cannot complete, so the
 // screen explains how to open GymBro in the real browser instead of offering a broken button.
@@ -678,7 +729,7 @@ async function activateFirebase(service,{verified=false}={}){
     // /v1/me keeps the account directory and role current; re-render once role resolves.
     repo.registerOwner().then(()=>{if(generation===authVersion&&state.mode==='firebase'&&state.repo===repo)render();}).catch(()=>{});const data=await repo.load();boot.mark('data');
     if(generation!==authVersion||state.mode!=='firebase'||state.repo!==repo)return;
-    state.data=data;state.accountProfile=latestProfile(data.WebProfile);state.initialized=true;state.cached=null;resumeRetry.reset();if(document.visibilityState!=='hidden')liveSync.start(repo);render();void refreshLocalPending({defer:true});
+    state.data=data;state.accountProfile=latestProfile(data.WebProfile);state.initialized=true;state.cached=null;resumeRetry.reset();if(document.visibilityState!=='hidden')liveSync.start(repo);render();void migrateWorkoutKcal(repo);void refreshLocalPending({defer:true});
   }catch(e){if(generation!==authVersion||state.repo!==repo)return;state.connectionError=e.message;state.initialized=false;resumeRetry.failed();render();throw e;}
 }
 async function loadTrainerClients({force=false}={}){
@@ -779,7 +830,7 @@ async function switchToOwnRepo(){
   clearOwnerDialogs();
   state.repo=repo;state.data=data;state.accountProfile=latestProfile(data.WebProfile);state.viewingClient=null;state.trainerClientsLoading=false;
   state.connectionError='';state.initialized=true;state.dashboardDate=null;state.date=today();state.calDay=null;
-  liveSync.start(repo);render();void refreshLocalPending({defer:true});toast('Đã quay về dữ liệu của bạn.');
+  liveSync.start(repo);render();void migrateWorkoutKcal(repo);void refreshLocalPending({defer:true});toast('Đã quay về dữ liệu của bạn.');
 }
 function noteTargetLabel(kind,id){
   if(!kind||!id)return '';
@@ -1366,7 +1417,7 @@ async function action(el,e){const a=el.dataset.action;if(el.closest('.account-me
       state.repo=repo;state.data=data;state.viewingClient=null;state.connectionError='';state.initialized=true;
       if(repo.ownerUid===repo.uid)state.accountProfile=latestProfile(data.WebProfile);
       completed=true;
-      liveSync.start(repo);state.localPending=0;state.historyFrom=shiftDate(today(),-29);state.historyTo=today();location.hash='history';render();
+      liveSync.start(repo);state.localPending=0;state.historyFrom=shiftDate(today(),-29);state.historyTo=today();location.hash='history';render();void migrateWorkoutKcal(repo);
     }finally{
       state.busy=false;
       clearClientLoad(token);
@@ -1603,7 +1654,7 @@ async function resumeFirebase(){
       if(!state.initialized){await activateFirebase(state.repo.s);return;}
       const repo=state.repo,force=hiddenAt!==null&&Date.now()-hiddenAt>RESUME_RELOAD_MS;if(force)liveSync.stop();
       const data=await repo.load({force});if(state.repo!==repo||state.mode!=='firebase')return;
-      state.data=data;state.connectionError='';if(document.visibilityState!=='hidden')hiddenAt=null;resumeRetry.reset();if(repo.ownerUid===repo.uid)state.accountProfile=latestProfile(data.WebProfile);if(document.visibilityState!=='hidden')liveSync.start(repo);render();void refreshLocalPending({defer:true});
+      state.data=data;state.connectionError='';if(document.visibilityState!=='hidden')hiddenAt=null;resumeRetry.reset();if(repo.ownerUid===repo.uid)state.accountProfile=latestProfile(data.WebProfile);if(document.visibilityState!=='hidden')liveSync.start(repo);render();void migrateWorkoutKcal(repo);void refreshLocalPending({defer:true});
     }catch(e){if(generation!==authVersion)return;if(e.code==='auth/session-expired'){expireSession();return;}state.connectionError=e.message;resumeRetry.failed();render();}
   })();try{await resumeInFlight;}finally{resumeInFlight=null;}
 }
