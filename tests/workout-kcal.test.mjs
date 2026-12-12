@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../src/core/core.js';
-import {estimateWorkoutBatch,isUnknownExercise,parseExerciseEstimate,strengthPreset,workoutWeight} from '../src/core/workout-kcal.js';
+import {estimateWorkoutBatch,isUnknownExercise,parseExerciseEstimate,recalculateLegacyWorkouts,strengthPreset,workoutWeight} from '../src/core/workout-kcal.js';
 import {parseWorkouts,makeRequest,requestPrompt,parseEstimate} from '../src/core/quick.js';
 const date='2026-10-29',rows=text=>parseWorkouts(text,{date});
 const isolation={group:'upper_isolation',met:3.5,minutes:2};
@@ -71,6 +71,59 @@ test('Heavy face pulls raise MET without stretching the assumed time or inflatin
  assert.match(warmup.kcal_estimation_notes,/7\.2 phút/);
  assert.match(at45.kcal_estimation_notes,/7\.2 phút/);
  assert.equal(isUnknownExercise(lift(oldName,45)),false);
+});
+
+const gasWorkout={kcal_burned_est:31,kcal_estimation_notes:'GymBro · gross kcal ≈ 31; MET và hệ số tải là heuristic GAS legacy.'};
+
+test('Legacy kcal recalculation uses the v2.40.2 face pull preset, daily weights and the exercise library',()=>{
+ const [face40,face45]=rows('Shoulder cable face pull 40kg 3x12\nShoulder cable face pull 45kg 3x12');
+ const earlierDate='2025-06-15',laterDate='2026-10-30';
+ const profiles=[{date:earlierDate,weight_kg:85},{date,weight_kg:100},{date:laterDate,weight_kg:120}];
+ const legacy=[
+  {...face40,...gasWorkout,date:earlierDate,_revision:'revision-40'},
+  {...face45,...gasWorkout,_revision:'revision-45'},
+  {...rows('Roman chair 3x12')[0],kcal_burned_est:''},
+  {...rows('Đi bộ 20 phút')[0],kcal_burned_est:''}
+ ];
+ const exercises=[{name:'Roman chair (lưng dưới)',aliases:['Roman chair'],kind:'bodyweight',group:'calisthenics',met:5,minutes_per_set:2,source:'manual'}];
+ const before=structuredClone(legacy);
+ const updated=recalculateLegacyWorkouts(legacy,{profiles,exercises});
+ assert.deepEqual(updated.slice(0,2).map(r=>r.kcal_burned_est),[52.4,60.2]);
+ assert.match(updated[0].kcal_estimation_notes,/85 kg/);
+ assert.match(updated[1].kcal_estimation_notes,/100 kg/);
+ assert.equal(updated[2].kcal_burned_est,52.5);
+ assert.match(updated[2].kcal_estimation_notes,/thư viện bài tập/);
+ assert.ok(updated[3].kcal_burned_est>0);
+ assert.equal(updated[0]._revision,'revision-40');
+ assert.deepEqual(legacy,before);
+ assert.deepEqual(recalculateLegacyWorkouts(updated,{profiles,exercises}),[]);
+});
+
+test('Legacy kcal recalculation preserves existing sources, rest, deleted and insufficient logs',()=>{
+ const [face]=rows('Shoulder cable face pull 45kg 3x12');
+ const protectedRows=[
+  {...face,kcal_burned_est:98},
+  {...face,kcal_burned_est:0},
+  {...face,kcal_burned_est:75,kcal_estimation_notes:'Nhập tay'},
+  {...face,kcal_burned_est:65,kcal_estimation_notes:'GAS legacy'},
+  {...face,kcal_burned_est:70,kcal_estimation_notes:'AI · gross kcal: 70'},
+  {...face,...gasWorkout,kcal_estimation_notes:'GymBro · GAS legacy · Groq'},
+  {...face,...gasWorkout,kcal_estimation_notes:'GymBro · GAS legacy · AI'},
+  {...face,...gasWorkout,kcal_estimation_notes:'GymBro · GAS legacy · thủ công'},
+  {...face,...gasWorkout,kcal_estimation_notes:'GymBro · GAS legacy · nhập tay'},
+  {...face,kcal_burned_est:'',kcal_estimation_notes:'Groq · Chưa đủ dữ liệu'},
+  {...face,...gasWorkout,kind:'rest'},
+  {...face,...gasWorkout,deleted:true},
+  {...face,...gasWorkout,deleted:'TRUE'},
+  {...face,sets_json:'[]'},
+  {...face,...gasWorkout,sets_json:'[{"reps":0}]'},
+  ...estimateWorkoutBatch([face],{weight:90})
+ ];
+ assert.deepEqual(recalculateLegacyWorkouts(protectedRows,{profiles:[{date,weight_kg:85}]}),[]);
+ for(const weight_kg of ['',0,501]){
+  assert.deepEqual(recalculateLegacyWorkouts([{...face,...gasWorkout}],{profiles:[{date,weight_kg}]}),[]);
+ }
+ assert.deepEqual(recalculateLegacyWorkouts([{...face,...gasWorkout}]),[]);
 });
 
 test('Machine, dumbbell and barbell estimates distinguish light and heavy loads and cap preset MET',()=>{
