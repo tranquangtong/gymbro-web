@@ -2,6 +2,27 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {exerciseChoices,exerciseForm} from '../src/ui/exercise-library.js';
 import {classifyExercise} from '../src/ui/dashboard.js';
+import {EXERCISES,EXERCISE_KINDS,exerciseKey} from '../src/core/core.js';
+
+test('Built-in exercises have unique canonical keys and valid picker kinds',()=>{
+ const keys=EXERCISES.map(exerciseKey),choices=exerciseChoices();
+ assert.equal(new Set(keys).size,EXERCISES.length);
+ assert.deepEqual(choices.map(choice=>choice.key),keys);
+ assert.ok(choices.every(choice=>EXERCISE_KINDS.includes(choice.kind)));
+});
+
+test('Legacy walking and face-pull names share one canonical choice each',()=>{
+ const date='2026-10-31';
+ const choices=exerciseChoices([
+  {exercise:'Steep walking',kind:'cardio',date},
+  {exercise:'  ĐI BỘ  ',kind:'cardio',date},
+  {exercise:'Shoulder cable face pull',kind:'strength',date}
+ ]);
+ assert.deepEqual(choices.filter(choice=>choice.recent).map(choice=>[choice.name,choice.kind]),[
+  ['Đi bộ','cardio'],['Cable face pull','strength']
+ ]);
+ assert.equal(choices.filter(choice=>choice.key===exerciseKey('Shoulder cable face pull')).length,1);
+});
 
 test('The new fly and hex press choices default to strength and identify the trained muscles',()=>{
  const choices=exerciseChoices();
@@ -83,4 +104,12 @@ test('picker merges custom exercises with history via aliases and refreshes when
  assert.equal(exerciseForm(choices.find(choice=>choice.key==='ministepper')).kind,'cardio');
  assert.strictEqual(exerciseChoices(rows,date,exercises),choices);
  assert.equal(exerciseChoices(rows,date,[]).some(choice=>choice.key==='ministepper'),false);
+});
+
+test('A library alias merges history and the matching built-in into one choice',()=>{
+ const date='2026-11-01',rows=[{exercise:'Steep walking',kind:'cardio',date}];
+ const exercises=[{name:'Treadmill walking',aliases:['Đi bộ'],kind:'cardio'}];
+ const choices=exerciseChoices(rows,date,exercises);
+ assert.deepEqual(choices[0],{key:'treadmillwalking',name:'Treadmill walking',aliases:['Đi bộ'],kind:'cardio',recent:true});
+ assert.ok(!choices.some(choice=>choice.key===exerciseKey('Đi bộ')));
 });

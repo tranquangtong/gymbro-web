@@ -2,7 +2,7 @@ import {walkingSettings} from './walking.js';
 import {num,norm,setsOf,latestProfile,EXERCISES,exerciseKey,validExerciseGroup} from './core.js';
 const round=n=>Math.round((n+1e-9)*10)/10,clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 export const workoutWeight=(profiles,date)=>num(latestProfile(profiles||[],date).weight_kg)??num(latestProfile(profiles||[]).weight_kg);
-const builtInKeys=new Set(EXERCISES.map(exerciseKey));
+const builtInNames=new Map(EXERCISES.map(name=>[exerciseKey(name),name]));
 const walking=/walk|di bo|treadmill/,cycling=/bike|cycling|bicycle|dap xe/,archery=/archery|ban cung/,running=/run|jog|chay/,elliptical=/elliptical/;
 
 function libraryExercise(key,exercises){
@@ -12,7 +12,7 @@ function libraryExercise(key,exercises){
 
 export function isUnknownExercise(row,exercises=[]){
  const key=exerciseKey(row.exercise);
- if(!key||row.kind==='rest'||builtInKeys.has(key)||libraryExercise(key,exercises))return false;
+ if(!key||row.kind==='rest'||builtInNames.has(key)||libraryExercise(key,exercises))return false;
  if(strengthPreset(row).group!=='strength_general')return false;
  return row.kind!=='cardio'||![walking,cycling,archery,running,elliptical].some(pattern=>pattern.test(norm(row.exercise)));
 }
@@ -33,35 +33,36 @@ function isUsableEstimate(entry,cardio){
   &&Number.isFinite(entry.met)&&entry.met>=1&&entry.met<=20
   &&(cardio||Number.isFinite(entry.minutes_per_set)&&entry.minutes_per_set>=0.5&&entry.minutes_per_set<=6);
 }
-// Legacy GAS defaults: these per-exercise MET/minute values and load adjustments
-// are app heuristics, not individually measured or verbatim Compendium values.
+// Preset MET and minutes (including typical rest) are app heuristics per movement group.
 export function strengthPreset(row){
- const t=norm(row.exercise);
+ const t=norm(builtInNames.get(exerciseKey(row.exercise))??row.exercise);
  for(const [pattern,group,met,minutes] of [
-  [/deadlift/,'lower_compound_heavy',6,3.4],[/squat|leg press|lunge/,'lower_compound',5.8,3.2],
+  [/deadlift/,'lower_compound_heavy',5.5,3.4],[/squat|leg press|lunge/,'lower_compound',5.2,3.2],
   // Hex/squeeze presses use the bench-press heuristic and take precedence over squeeze isolation.
   [/bench|chest press|\b(?:hex|squeeze) press\b/,'upper_compound',4.8,2.7],[/shoulder press|overhead press|military press/,'upper_press',4.4,2.5], // dumbbell, machine or cable alike
   [/row|pull down|pulldown|pull up|pullup|chin up|chinup/,'upper_pull',4.6,2.6],
   [/leg curl/,'lower_isolation',4.2,2.3],[/leg extension/,'lower_isolation',4.8,2.5],
   // Back extensions are bodyweight work, checked before the generic 'extension' isolation rule.
   [/roman chair|back extension|hyper ?extension|lung duoi/,'calisthenics',3.8,1.6],
-  // Fly and other upper isolation exercises share the 3.5 MET heuristic (2024 Compendium code 02054,
-  // resistance training 8-15 reps). Cable kg is the stack number as shown.
-  [/curl|extension|pushdown|\b(?:flye?s?|pec deck|squeeze)\b/,'upper_isolation',3.5,2],[/sit up|push up|pushup|plank|crunch|rotation|face pull/,'calisthenics',3.8,1.6],
+  [/\bface ?pulls?\b/,'upper_isolation',3.5,2.4],
+  [/curl|extension|pushdown|lateral raise|\b(?:flye?s?|pec deck|squeeze)\b/,'upper_isolation',3.5,2],
+  [/sit up|push up|pushup|plank|crunch|rotation/,'calisthenics',3.8,1.6],
   [/machine/,'machine_general',3.8,2.1]
  ])if(pattern.test(t))return {group,met,minutes};
  return {group:'strength_general',met:4.2,minutes:2.3};
 }
-function loadFactor(row,set,p,weight){
- const reps=num(set.reps)||0,repsFactor=reps?clamp(.82+reps/45,.88,1.25):1;
- // Machine counterweight is assistance, never external lifted load/volume.
- if(row.kind==='assisted'||row.kind==='bodyweight')return repsFactor;
- const kg=num(set.weight_kg)||0,relative=kg/weight,volume=kg*reps/weight;
- let load=1;if(p.group.startsWith('lower_compound'))load=clamp(.95+relative*.35,.95,1.25);
- else if(['upper_compound','upper_press','upper_pull'].includes(p.group))load=clamp(.95+relative*.25,.92,1.16);
- else if(p.group==='lower_isolation')load=clamp(.94+relative*.25,.92,1.18);
- else if(['upper_isolation','machine_general'].includes(p.group))load=clamp(.95+relative*.15,.9,1.1);
- return clamp(repsFactor*load*(volume>0?clamp(.96+volume*.018,.94,1.12):1),.85,1.35);
+// Load/body-weight ratios at each group's baseline MET. The ratios are rough proxies:
+// a cable stack, a machine and free weights can deliver different resistance at the same kg.
+const referenceLoad={
+ lower_compound_heavy:.9,lower_compound:.8,lower_isolation:.35,
+ upper_compound:.55,upper_pull:.5,upper_press:.4,upper_isolation:.22
+};
+function strengthMet(set,p,weight){
+ const kg=Math.max(0,num(set.weight_kg)??0);
+ const relative=kg/weight/(referenceLoad[p.group]??.5);
+ const factor=1+clamp((relative-1)*.35,-.25,.55);
+ // Compendium 02054 (3.5 MET) and 02050 (6 MET) are session-level reference points.
+ return Math.min(6,p.met*factor);
 }
 function cardioMet(row){
  const raw=String(row.exercise||'')+' '+String(row.notes||''),t=norm(raw),settings=walkingSettings(row),speed=Number(settings.speed)||0,grade=Number(settings.incline)||0;
@@ -90,11 +91,18 @@ export function estimateWorkoutBatch(rows,{weight,sessionMinutes=null,overwrite=
   if(cardio)return {row,minutes:num(row.duration_min),met:custom?.met??cardioMet(row),assumed:false,source};
   const p=custom?{group:custom.group,met:custom.met,minutes:custom.minutes_per_set}:strengthPreset(row);
   const sets=setsOf(row);if(!sets.length||sets.some(s=>num(s.reps)===null||num(s.reps)<=0))return {row,minutes:null,met:p.met,assumed:true};
-  const factors=sets.map(s=>loadFactor(row,s,p,w)),minutes=factors.reduce((n,f)=>n+p.minutes*f,0),met=factors.reduce((n,f)=>n+p.met*f*p.minutes*f,0)/minutes;
-  // Bodyweight moves count the body plus any plate held or worn (Roman chair with a plate,
-  // weighted dips): the moved mass replaces body weight in the MET formula, weighted by set time.
-  const extra=row.kind==='bodyweight'?sets.reduce((n,s,i)=>n+(num(s.weight_kg)>0?num(s.weight_kg):0)*p.minutes*factors[i],0)/minutes:0;
-  return {row,minutes:num(row.duration_min)>0?num(row.duration_min):minutes,met,mass:w+extra,extra,assumed:!(num(row.duration_min)>0),source};
+  // Reps affect the time estimate once. Only external strength loads adjust preset MET.
+  // Preserve the body + added plate heuristic for weighted bodyweight sets.
+  let minutes=0,metMinutes=0,extraMinutes=0;
+  for(const set of sets){
+   const time=p.minutes*clamp(1+(num(set.reps)-12)*.025,.7,1.35);
+   const met=row.kind==='strength'&&!custom?strengthMet(set,p,w):p.met;
+   minutes+=time;
+   metMinutes+=met*time;
+   if(row.kind==='bodyweight')extraMinutes+=Math.max(0,num(set.weight_kg)??0)*time;
+  }
+  const extra=extraMinutes/minutes,recorded=num(row.duration_min);
+  return {row,minutes:recorded>0?recorded:minutes,met:metMinutes/minutes,mass:w+extra,extra,assumed:!(recorded>0),source};
  });
  const fixed=entries.filter(e=>!e.assumed).reduce((n,e)=>n+(e.minutes||0),0),inferred=entries.filter(e=>e.assumed&&e.minutes>0),sum=inferred.reduce((n,e)=>n+e.minutes,0);
  if(session!==null&&fixed>session+1e-8)throw Error('Tổng phút buổi tập nhỏ hơn thời lượng đã ghi của các bài. Kiểm tra lại.');
@@ -103,8 +111,8 @@ export function estimateWorkoutBatch(rows,{weight,sessionMinutes=null,overwrite=
   const r=e.row;if(!overwrite&&num(r.kcal_burned_est)!==null)return {...r};
   if(e.minutes===null||e.minutes<=0&&r.kind!=='rest')return {...r,kcal_burned_est:'',kcal_estimation_notes:'Chưa đủ sets/reps hoặc phút cardio để ước tính.'};
   const minutes=e.assumed&&remaining!==null&&sum>0?remaining*e.minutes/sum:e.minutes;
-  const mass=e.mass??w,kcal=round(e.met*3.5*mass/200*minutes),basis=e.assumed?(session===null?`giả định ${round(minutes)} phút tập + nghỉ theo ${setsOf(r).length} set${e.source?'':' (preset GAS legacy)'}`:`phân bổ ${round(minutes)} phút từ tổng buổi ${session} phút, theo tỷ trọng các set`):`${round(minutes)} phút đã ghi`;
-  const source=e.source||(r.kind==='cardio'?'MET theo tốc độ/độ dốc/watts nếu có, còn lại giả định mức vừa.':'MET và hệ số tải là heuristic GAS legacy.');
+  const mass=e.mass??w,kcal=round(e.met*3.5*mass/200*minutes),basis=e.assumed?(session===null?`giả định ${round(minutes)} phút tập + nghỉ theo số set và reps`:`phân bổ ${round(minutes)} phút từ tổng buổi ${session} phút, theo thời lượng ước tính của các set`):`${round(minutes)} phút đã ghi`;
+  const source=e.source||(r.kind==='cardio'?'MET theo tốc độ/độ dốc/watts nếu có, còn lại giả định mức vừa.':r.kind==='strength'?'MET ước tính theo nhóm bài và tỷ lệ tạ/cân nặng.':'MET ước tính theo nhóm bài.');
   return {...r,kcal_burned_est:kcal,kcal_estimation_notes:r.kind==='rest'?'GymBro · ngày nghỉ · 0 kcal':`GymBro · gross kcal ≈ ${round(e.met)} MET × 3,5 × ${e.extra>0?`(${w} kg cơ thể + ${round(e.extra)} kg tạ)`:w+' kg'} / 200 × ${round(minutes)} phút; ${basis}. ${source} Độ tin cậy thấp khi dùng giả định; không gồm EPOC.${r.kind==='assisted'?' Kg máy là trợ lực, không tính như tạ nâng.':''}`};
  });
 }

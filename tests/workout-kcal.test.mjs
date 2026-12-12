@@ -20,7 +20,7 @@ test('Chest and reverse fly exercises use isolation while hex and squeeze presse
   assert.deepEqual(strengthPreset({exercise}),preset,exercise);
  }
 });
-test('Original exercise names keep their strength preset groups',()=>{
+test('Built-in exercises resolve to the expected strength preset groups',()=>{
  const original=EXERCISES.filter(name=>!Object.hasOwn(newPresets,name));
  assert.deepEqual(Object.fromEntries(original.map(exercise=>[exercise,strengthPreset({exercise}).group])),{
   'Kneeling easy chin-up':'upper_pull',
@@ -31,7 +31,8 @@ test('Original exercise names keep their strength preset groups',()=>{
   'Chest press':'upper_compound',
   'Dumbbell shoulder press':'upper_press',
   'Cable shoulder press':'upper_press',
-  'Lateral raise':'strength_general',
+  'Cable face pull':'upper_isolation',
+  'Lateral raise':'upper_isolation',
   'Biceps curl':'upper_isolation',
   'Cable biceps curl':'upper_isolation',
   'Triceps pushdown':'upper_isolation',
@@ -39,7 +40,6 @@ test('Original exercise names keep their strength preset groups',()=>{
   'Leg curl':'lower_isolation',
   'Leg extension':'lower_isolation',
   'Squat':'lower_compound',
-  'Steep walking':'strength_general',
   'Đi bộ':'strength_general',
   'Đạp xe':'strength_general',
   'Bắn cung':'strength_general',
@@ -48,22 +48,63 @@ test('Original exercise names keep their strength preset groups',()=>{
 });
 test('Machine chest fly estimates kcal from the isolation preset with no logged duration',()=>{
  const [result]=estimateWorkoutBatch(rows('Machine chest fly 30kg 3x12'),{weight:85});
- // The 3.5 MET and 2 min/set baselines each scale by the isolation load factor (~1.12935).
- assert.equal(result.kcal_burned_est,39.8);
+ // Three 12-rep sets use 6 minutes. Load scales MET only.
+ assert.equal(result.kcal_burned_est,37.8);
  assert.equal(result.duration_min,'');
 });
 
 test('Legacy single-set logs and grouped sets have the same total, without requiring minutes',()=>{
  const one=rows('Incline chest press machine 50kg 1x13')[0],three=rows('Incline chest press machine 50kg 3x13')[0];
  const a=estimateWorkoutBatch([one],{weight:85})[0],b=estimateWorkoutBatch([three],{weight:85})[0];
- // GAS: met=4.8*f, minutes=2.7*f, with reps/load/volume clamps.
- const f=(.82+13/45)*(.95+50/85*.25)*( .96+50*13/85*.018 );
- const expected=Math.round(4.8*f*3.5*85/200*2.7*f*10)/10;
+ const met=4.8*(1+(50/85/.55-1)*.35);
+ const expected=Math.round(met*3.5*85/200*(2.7*1.025)*10)/10;
  assert.equal(a.kcal_burned_est,expected);assert.ok(Math.abs(b.kcal_burned_est-3*expected)<=.2);assert.match(a.kcal_estimation_notes,/giả định/);assert.equal(a.duration_min,'');
+});
+
+test('Heavy face pulls raise MET without stretching the assumed time or inflating a warm-up',()=>{
+ const lift=(name,kg,count=3)=>rows(`${name} ${kg}kg ${count}x12`)[0];
+ const oldName='Shoulder cable face pull',name='Cable face pull';
+ const [warmup,at40,at45,fourSets,canonical]=estimateWorkoutBatch([
+  lift(oldName,5),lift(oldName,40),lift(oldName,45),lift(oldName,45,4),lift(name,45)
+ ],{weight:85});
+ assert.deepEqual([warmup,at40,at45,fourSets,canonical].map(r=>r.kcal_burned_est),[28.1,52.4,55.9,74.6,55.9]);
+ assert.match(warmup.kcal_estimation_notes,/7\.2 phút/);
+ assert.match(at45.kcal_estimation_notes,/7\.2 phút/);
+ assert.equal(isUnknownExercise(lift(oldName,45)),false);
+});
+
+test('Machine, dumbbell and barbell estimates distinguish light and heavy loads and cap preset MET',()=>{
+ for(const [name,light,heavy,expected] of [
+  ['Machine chest fly',5,30,[23.4,37.8]],
+  ['Dumbbell shoulder press',5,35,[36.8,49.6]],
+  ['Barbell squat',20,100,[55.9,85.7]]
+ ]){
+  const [a,b]=estimateWorkoutBatch(rows(`${name} ${light}kg 3x12\n${name} ${heavy}kg 3x12`),{weight:85});
+  assert.deepEqual([a.kcal_burned_est,b.kcal_burned_est],expected,name);
+ }
+ const [extreme]=estimateWorkoutBatch(rows('Barbell squat 200kg 3x12'),{weight:85});
+ assert.equal(extreme.kcal_burned_est,85.7);
+ assert.match(extreme.kcal_estimation_notes,/6 MET/);
+});
+
+test('Mixed sets sum their own intensity over time and respect a recorded duration',()=>{
+ const a=rows('Cable face pull 5kg 1x10')[0],b=rows('Cable face pull 45kg 1x14')[0];
+ const mixed={...a,sets_json:JSON.stringify([...JSON.parse(a.sets_json),...JSON.parse(b.sets_json)])};
+ const [easy,hard,total,recorded]=estimateWorkoutBatch([a,b,mixed,{...mixed,duration_min:2.4}],{weight:85});
+ assert.ok(Math.abs(total.kcal_burned_est-easy.kcal_burned_est-hard.kcal_burned_est)<=.1);
+ assert.ok(Math.abs(recorded.kcal_burned_est-total.kcal_burned_est/2)<=.1);
+ assert.match(recorded.kcal_estimation_notes,/2\.4 phút đã ghi/);
 });
 test('Assistance kg cannot increase kcal as if it were lifted weight; changed reps/sets still count',()=>{
  const a=estimateWorkoutBatch(rows('Chin-up trợ lực 27.2kg 3x12'),{weight:85})[0],b=estimateWorkoutBatch(rows('Chin-up trợ lực 50kg 3x12'),{weight:85})[0];
  assert.equal(a.kcal_burned_est,b.kcal_burned_est);assert.match(a.kcal_estimation_notes,/trợ lực/);assert.ok(a.kcal_burned_est>0);
+});
+test('Bodyweight estimates count sets, reps and added plates with the bodyweight preset',()=>{
+ const [plain,weighted,higherReps]=estimateWorkoutBatch([
+  ...rows('Roman chair 3x12'),...rows('Roman chair 10kg 3x12'),...rows('Roman chair 3x15')
+ ],{weight:85});
+ assert.deepEqual([plain,weighted,higherReps].map(row=>row.kcal_burned_est),[27.1,30.3,29.2]);
+ assert.match(weighted.kcal_estimation_notes,/85 kg cơ thể \+ 10 kg tạ/);
 });
 test('Session minutes are allocated once, subtracting recorded cardio before resistance allocation',()=>{
  const r=rows('Lat pulldown 40kg 3x12\nChest press 50kg 3x12\nĐi bộ 20 phút');
@@ -78,6 +119,9 @@ test('Existing estimates and their revisions survive automatic saves; explicit r
 test('Newer cardio presets retain watts and incline formula; unknown duration stays unknown',()=>{
  const walking={...rows('Đi bộ 18 phút')[0],exercise:'Incline walking 5 kph 10%'};
  const result=estimateWorkoutBatch([walking],{weight:85})[0];assert.equal(result.kcal_burned_est,205.3);
+ const legacy={...walking,exercise:'Steep walking',notes:'Máy đi bộ: 10% · 5 kph'};
+ assert.equal(isUnknownExercise(legacy),false);
+ assert.equal(estimateWorkoutBatch([legacy],{weight:85})[0].kcal_burned_est,205.3);
  const bike={...rows('Đạp xe 20 phút')[0],exercise:'Recumbent bike 75W'};assert.equal(estimateWorkoutBatch([bike],{weight:85})[0].kcal_burned_est,172.6);
  assert.equal(estimateWorkoutBatch([{...bike,duration_min:''}],{weight:85})[0].kcal_burned_est,'');
 });
@@ -120,7 +164,7 @@ test('unknown exercise detection recognizes built-ins, presets and custom names 
 test('workout estimates use custom presets, name aliases and row-scoped overrides',()=>{
  const exercise={name:'Pogo hops',aliases:['Bật cổ chân'],kind:'bodyweight',group:'calisthenics',met:6,minutes_per_set:3,source:'groq'};
  const cardio={name:'Mini stepper',kind:'cardio',group:'cardio',met:5,minutes_per_set:'',source:'manual'};
- // Nine reps makes the bodyweight reps factor 1.02. It applies to set duration and MET as before.
+ // Nine reps estimates 0.925 times the baseline duration. Custom MET is used directly.
  const base={kind:'bodyweight',sets_json:'[{"reps":9}]'};
  const rows=[
   {...base,id:'a',exercise:'bat-co-chan'},
@@ -130,10 +174,10 @@ test('workout estimates use custom presets, name aliases and row-scoped override
  ];
  const overrides=new Map([['c',{...exercise,met:4,minutes_per_set:2}]]);
  const [alias,name,oneOff,stepper]=estimateWorkoutBatch(rows,{weight:70,exercises:[exercise,cardio],overrides});
- assert.equal(alias.kcal_burned_est,22.9);
+ assert.equal(alias.kcal_burned_est,20.4);
  assert.equal(name.kcal_burned_est,alias.kcal_burned_est);
  assert.match(alias.kcal_estimation_notes,/MET theo thư viện bài tập \(Groq\)/);
- assert.equal(oneOff.kcal_burned_est,10.2);
+ assert.equal(oneOff.kcal_burned_est,9.1);
  assert.match(oneOff.kcal_estimation_notes,/MET theo ước tính riêng \(Groq\)/);
  assert.equal(stepper.kcal_burned_est,122.5);
  assert.match(stepper.kcal_estimation_notes,/MET theo thư viện bài tập \(thủ công\)/);
