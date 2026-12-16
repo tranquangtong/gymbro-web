@@ -1,5 +1,5 @@
 // Bump package.json and CACHE_VERSION for every user-facing release because pinned assets stay in the release cache until a new worker installs.
-const CACHE_VERSION='gymbro-v2.40.11';
+const CACHE_VERSION='gymbro-v2.40.12';
 const SHELL='./';
 const PRECACHE=[
   SHELL,'manifest.webmanifest',

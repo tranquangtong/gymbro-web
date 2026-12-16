@@ -10,8 +10,6 @@ import {today,dateLabel,uid,active,latestProfile,num,norm,MEALS,KINDS,setsOf,exe
 import {DEFAULT_FOODS,parseMeals,parseWorkouts,compactWorkout,ensureWorkoutDay,MEAL_UNITS,findFood,validateFood,makeRequest,requestPrompt,parseEstimate,needsMealEstimate} from '../core/quick.js';
 import {compressPhoto,copyText,photoFile,downloadFile,labeledPhotoBlob,labeledPhotoFile,canCopyImages,canShareFiles,collageBlob} from '../core/media.js';
 
-// Quiet time after the last keystroke before name suggestions update (see scheduleNameEffects).
-export const NAME_SETTLE_MS=250;
 export const ESTIMATE_HELP_KEY='gymbro.estimateHelpSeen';
 export function shouldAutoShowHelp(storage){if(!storage?.getItem)return false;try{return !storage.getItem(ESTIMATE_HELP_KEY);}catch{return false;}}
 
@@ -165,8 +163,7 @@ export function createQuickUI(env){
   function syncComposeFields(){if(!ctx||ctx.view!=='compose')return;ctx.text=$('#quick-text')?.value??ctx.text;ctx.date=$('#quick-date')?.value||ctx.date;ctx.meal=$('#quick-meal')?.value||ctx.meal;for(const key of ['food','amount','unit','exercise','count','reps','kg','kind','duration','incline','speed'])ctx[key]=$('#compact-'+key)?.value??ctx[key];ctx.photoTarget=Number($('#photo-target')?.value??ctx.photoTarget??0);drafts.set(ctx.scope+ctx.type,ctx);}
   function persistComposeDraft(){if(readOnly()||!ctx||ctx.view!=='compose')return;try{sessionStorage.setItem(draftKey(ctx.type,ctx.scope),JSON.stringify({text:ctx.text,date:ctx.date,meal:ctx.meal,method:ctx.method,food:ctx.food,amount:ctx.amount,unit:ctx.unit,exercise:ctx.exercise,count:ctx.count,reps:ctx.reps,kg:ctx.kg,kind:ctx.kind,duration:ctx.duration,incline:ctx.incline,speed:ctx.speed}));}catch{}}
   const schedulePersistCompose=debounce(persistComposeDraft,300);
-  const scheduleNameEffects=debounce(id=>{if(ctx?.view!=='compose'||!dialog.open)return;renderNameSuggestions(id);if(id==='compact-food')syncUnits();},NAME_SETTLE_MS);
-  function rememberCompose(){scheduleNameEffects.flush();schedulePersistCompose.cancel();syncComposeFields();persistComposeDraft();}
+  function rememberCompose(){schedulePersistCompose.cancel();syncComposeFields();persistComposeDraft();}
   function close(){if(busy)return;stopDemo();rememberCompose();schedulePersistEstimate.flush();dialog.close();}
   async function open(type,opts={}){
     if(readOnly()||!writable())return;flushDrafts();const currentScope=scope();let draft={};try{draft=JSON.parse(sessionStorage.getItem(draftKey(type))||'{}');}catch{}
@@ -193,16 +190,13 @@ export function createQuickUI(env){
     const chip=x=>btn('+ '+esc(x.name),'insert-exercise','chip-button',`data-exercise="${esc(x.key)}" title="${esc(x.name+' · '+KINDS[x.kind])}"`);
     return `<section class="exercise-picker" aria-label="Bài tập quen"><p class="section-label">Bài tập quen</p><div class="exercise-chips">${choices.slice(0,6).map(chip).join('')}</div><details class="exercise-library"><summary>Tất cả bài tập (${choices.length})</summary><div class="exercise-library-list">${choices.map(x=>`<div>${chip(x)}<small>${esc(KINDS[x.kind])}</small></div>`).join('')}</div></details></section>`;
   }
-  const renderedSuggestions=new WeakMap();
   function renderNameSuggestions(id){
     const meal=id==='compact-food',target=$(meal?'#food-suggestions':'#exercise-suggestions');if(!target)return;
     const query=norm(meal?ctx.food:ctx.exercise),key=meal?'':exerciseKey(ctx.exercise);
     const all=meal?(library.length?library:DEFAULT_FOODS):exerciseChoices(getState().data.WebWorkouts,ctx.date,exerciseLib());
     const matches=query?all.filter(x=>norm(x.name).includes(query)||(key&&x.key.includes(key))).slice(0,5):[];
-    const html=matches.map(x=>meal?btn(esc(x.name),'insert-food','suggestion-button',`data-id="${esc(x.id)}"`):btn(`<span>${esc(x.name)}</span><small>${esc(KINDS[x.kind])}</small>`,'insert-exercise','suggestion-button',`data-exercise="${esc(x.key)}"`)).join('');
-    // Rewriting unchanged markup next to the focused field resets iOS's QuickType word, so skip no-op writes.
-    if(target.hidden!==!matches.length)target.hidden=!matches.length;
-    if(renderedSuggestions.get(target)!==html){renderedSuggestions.set(target,html);target.innerHTML=html;}
+    target.hidden=!matches.length;
+    target.innerHTML=matches.map(x=>meal?btn(esc(x.name),'insert-food','suggestion-button',`data-id="${esc(x.id)}"`):btn(`<span>${esc(x.name)}</span><small>${esc(KINDS[x.kind])}</small>`,'insert-exercise','suggestion-button',`data-exercise="${esc(x.key)}"`)).join('');
   }
   // Amount unit: a library food is measured in its own serving (or grams when known); anything
   // else takes a free unit (trái, tô, chén…) that is written into the portion.
@@ -225,8 +219,8 @@ export function createQuickUI(env){
   const unitLabel=()=>unitChoices().find(([k])=>k===ctx.unit)?.[1]||'khẩu phần';
   function drawCompose(){
     const meal=ctx.type==='meals',known=library.length?library:DEFAULT_FOODS,walking=ctx.kind==='cardio'&&isWalking(ctx.exercise);
-    const form=meal?`<div class="compact-fields meal-fields"><div class="name-field-group"><label class="field">Món ăn<input id="compact-food" autocorrect="on" spellcheck="true" value="${esc(ctx.food||'')}" placeholder="Chọn món quen hoặc nhập tên món"></label><div id="food-suggestions" class="inline-suggestions" role="group" aria-label="Gợi ý món ăn" hidden></div></div><div class="field amount-field"><span id="amount-label">Khẩu phần</span><div class="amount-row"><input id="compact-amount" type="number" inputmode="decimal" value="${esc(ctx.amount||1)}" min="0.1" max="100000" step="any" aria-labelledby="amount-label"><select id="compact-unit" aria-label="Đơn vị khẩu phần" data-key="${esc(unitChoices().map(([k,v])=>k+v).join('|'))}">${unitOptions()}</select></div></div></div>`:
-      `<div class="compact-fields workout-fields"><div class="name-field-group">${field('Bài tập','compact-exercise',ctx.exercise||'','text','autocorrect="on" spellcheck="true" placeholder="Chọn bài quen hoặc nhập tên bài"')}<div id="exercise-suggestions" class="inline-suggestions" role="group" aria-label="Gợi ý bài tập" hidden></div></div><div class="field-row workout-numbers">${ctx.kind==='cardio'?field('Phút','compact-duration',ctx.duration,'number','inputmode="decimal" min="0.1" max="1440" step="0.1"')+(walking?field('Độ dốc (%)','compact-incline',ctx.incline??'','number','inputmode="decimal" min="0" max="40" step="0.1"')+field('Tốc độ (kph)','compact-speed',ctx.speed??'','number','inputmode="decimal" min="0.1" max="25" step="0.1"'):''):ctx.kind==='rest'?'':field('Set','compact-count',ctx.count||3,'number','inputmode="numeric" min="1" max="50" step="1"')+field('Reps','compact-reps',ctx.reps||12,'number','inputmode="numeric" min="1" max="1000" step="1"')+(field(ctx.kind==='assisted'?'Kg trợ lực':ctx.kind==='bodyweight'?'Kg tạ thêm':'Kg','compact-kg',ctx.kg,'number','inputmode="decimal" min="0" max="2000" step="0.1"'+(ctx.kind==='bodyweight'?' placeholder="Không có"':'')))}</div></div>`;
+    const form=meal?`<div class="compact-fields meal-fields"><div class="name-field-group"><label class="field">Món ăn<input id="compact-food" autocomplete="off" value="${esc(ctx.food||'')}" placeholder="Chọn món quen hoặc nhập tên món"></label><div id="food-suggestions" class="inline-suggestions" role="group" aria-label="Gợi ý món ăn" hidden></div></div><div class="field amount-field"><span id="amount-label">Khẩu phần</span><div class="amount-row"><input id="compact-amount" type="number" inputmode="decimal" value="${esc(ctx.amount||1)}" min="0.1" max="100000" step="any" aria-labelledby="amount-label"><select id="compact-unit" aria-label="Đơn vị khẩu phần" data-key="${esc(unitChoices().map(([k,v])=>k+v).join('|'))}">${unitOptions()}</select></div></div></div>`:
+      `<div class="compact-fields workout-fields"><div class="name-field-group">${field('Bài tập','compact-exercise',ctx.exercise||'','text','autocomplete="off" placeholder="Chọn bài quen hoặc nhập tên bài"')}<div id="exercise-suggestions" class="inline-suggestions" role="group" aria-label="Gợi ý bài tập" hidden></div></div><div class="field-row workout-numbers">${ctx.kind==='cardio'?field('Phút','compact-duration',ctx.duration,'number','inputmode="decimal" min="0.1" max="1440" step="0.1"')+(walking?field('Độ dốc (%)','compact-incline',ctx.incline??'','number','inputmode="decimal" min="0" max="40" step="0.1"')+field('Tốc độ (kph)','compact-speed',ctx.speed??'','number','inputmode="decimal" min="0.1" max="25" step="0.1"'):''):ctx.kind==='rest'?'':field('Set','compact-count',ctx.count||3,'number','inputmode="numeric" min="1" max="50" step="1"')+field('Reps','compact-reps',ctx.reps||12,'number','inputmode="numeric" min="1" max="1000" step="1"')+(field(ctx.kind==='assisted'?'Kg trợ lực':ctx.kind==='bodyweight'?'Kg tạ thêm':'Kg','compact-kg',ctx.kg,'number','inputmode="decimal" min="0" max="2000" step="0.1"'+(ctx.kind==='bodyweight'?' placeholder="Không có"':'')))}</div></div>`;
     const photos=meal?`<details class="compose-food-library"><summary>Món quen &amp; thư viện</summary><div class="quick-foods">${known.slice(0,6).map(f=>btn('+ '+esc(f.name),'insert-food','chip-button',`data-id="${esc(f.id)}"`)).join('')}${btn('Thư viện món','library','text-button')}</div></details><div class="photo-tools"><label class="button upload-label">${icon('plus')}Thêm ảnh<input class="sr-only" type="file" id="meal-photo" accept="image/*" multiple></label><label class="button upload-label">${icon('camera')}Chụp ảnh<input class="sr-only" type="file" id="meal-camera" accept="image/*" capture="environment"></label><span class="subtle">Tối đa 3 ảnh · tự xóa sau 7 ngày</span></div><div class="photo-strip">${ctx.photos.map((p,i)=>`<figure><img src="${p.data_url}" alt="Ảnh bữa ăn ${i+1}"><button data-quick="remove-photo" data-index="${i}" aria-label="Bỏ ảnh ${i+1}">×</button></figure>`).join('')}</div>`:exercisePicker();
     frame(meal?'Ghi ăn uống':'Ghi tập luyện',`<div class="compose-meta">${field('Ngày','quick-date',ctx.date,'date')}${meal?select('Bữa','quick-meal',MEALS,ctx.meal):select('Loại bài','compact-kind',KINDS,ctx.kind||'strength')}</div>${form}${photos}<div id="quick-preview">${ctx.preview?preview(ctx.preview,ctx.type):''}</div><div class="form-actions">${btn('Xem trước','parse',ctx.preview?'':'primary')}${ctx.preview?btn('Lưu '+ctx.preview.length+' mục','save','primary'):''}${btn('Chi tiết','detailed','text-button')}</div>`,'',true);
   }
@@ -669,19 +663,9 @@ export function createQuickUI(env){
     const text=e.clipboardData?.getData('text/plain')||e.clipboardData?.getData('text')||'';if(!text.trim())return;
     e.preventDefault();Promise.resolve(pasteResult(text)).catch(error);
   });
-  // The iOS Vietnamese/bilingual keyboard rewrites the whole word on each key (delete it, insert it again) and
-  // when a suggestion is tapped. Showing/hiding the list mid-rewrite (e.g. "chả " matches a food for one step)
-  // resets the keyboard, which then re-inserts the typed word instead of the tapped one. Wait until it settles.
-  function composeInputEffects(id){
-    if(['compact-food','compact-exercise'].includes(id))scheduleNameEffects(id);
-    if(id!=='photo-target'){ctx.preview=null;const preview=$('#quick-preview');if(preview?.firstChild)preview.innerHTML='';dialog.querySelector('[data-quick="save"]')?.remove();}
-  }
-  dialog.addEventListener('compositionend',e=>{if(readOnly()||ctx?.view!=='compose')return;syncComposeFields();schedulePersistCompose();composeInputEffects(e.target.id);});
   dialog.addEventListener('input',e=>{
     if(readOnly())return;
-    if(ctx?.view==='compose'){syncComposeFields();schedulePersistCompose();
-      // iOS (Vietnamese/QuickType) keeps an uncommitted word while composing; touching the DOM then drops it.
-      if(!e.isComposing)composeInputEffects(e.target.id);}
+    if(ctx?.view==='compose'){syncComposeFields();schedulePersistCompose();if(['compact-food','compact-exercise'].includes(e.target.id))renderNameSuggestions(e.target.id);if(e.target.id==='compact-food')syncUnits();if(!['photo-target'].includes(e.target.id)){ctx.preview=null;const preview=$('#quick-preview');if(preview)preview.innerHTML='';dialog.querySelector('[data-quick="save"]')?.remove();}}
     if(e.target.id==='estimate-output'){estimate.text=e.target.value;schedulePersistEstimate();estimate.result=null;dialog.querySelector('[data-quick="apply-estimate"]')?.remove();}
     if(e.target.id==='session-minutes'&&estimate?.q){estimate.sessionMinutes=e.target.value;estimate.q=null;estimate.result=null;drawEstimate();}
   });
