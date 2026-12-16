@@ -1,6 +1,6 @@
 import {createResumeRetry} from './data/resume-retry.js';
 import {withTimeout,TRANSIENT} from './data/timeout.js';
-import {installDialogViewport,installSuggestionFallback} from './ui/dialog-viewport.js';
+import {installDialogViewport,installSuggestionFallback,installInputDebug} from './ui/dialog-viewport.js';
 import {walkingSettings,applyWalkingSettings,isWalking} from './core/walking.js';
 import {estimateWorkoutBatch,recalculateLegacyWorkouts,workoutWeight} from './core/workout-kcal.js';
 import {DASHBOARD_DAYS,macroProgress,energyDays,dashboardDay,chooseDashboardDate,chartEndDate,renderMacroDials,renderEnergyChart,renderEnergyChartCompact,updateCompactChartSelection,renderWorkoutInsight,previousSessionIndex,focusEnergyChart,energyHero,renderEnergyHero} from './ui/dashboard.js';
@@ -1732,5 +1732,5 @@ document.addEventListener('click',e=>{
   shell.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
 });
 
-installDialogViewport();installSuggestionFallback();
+installDialogViewport();installSuggestionFallback();installInputDebug();
 initScrollTop();

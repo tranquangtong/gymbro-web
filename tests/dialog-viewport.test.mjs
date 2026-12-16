@@ -121,3 +121,14 @@ test('A tapped iOS keyboard suggestion that Safari did not apply replaces the wo
  field.value='mieng';listeners.beforeinput({inputType:'insertReplacementText',data:'miếng',target:field});field.value='miếng';timers.shift()();
  assert.deepEqual(inputs,['input']);
 });
+test('Keyboard debug log stays off unless ?debug-input=1 turns it on',async()=>{
+ const {installInputDebug}=await import('../src/ui/dialog-viewport.js');
+ const store=new Map(),listeners={};
+ const mk=search=>({location:{search},localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)},navigator:{userAgent:'x (iPhone)'},setTimeout(){}});
+ const el={style:{},setAttribute(){},appendChild(){},textContent:''};
+ const doc={createElement:()=>({...el}),querySelector:()=>null,body:{appendChild(){}},addEventListener:(k,v)=>listeners[k]=v};
+ assert.equal(installInputDebug(mk(''),doc),false);assert.equal(Object.keys(listeners).length,0);
+ assert.equal(installInputDebug(mk('?debug-input=1'),doc),true);assert.ok(listeners.beforeinput);
+ assert.equal(installInputDebug(mk(''),doc),true,'flag persists for the installed PWA');
+ assert.equal(installInputDebug(mk('?debug-input=0'),doc),false);
+});

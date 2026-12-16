@@ -105,3 +105,23 @@ export function installDialogViewport(win=window,doc=document){
   doc.addEventListener('focusout',()=>{win.setTimeout(()=>{const f=doc.activeElement;if(!isSheetEditable(f)){doc.documentElement.classList.remove('field-focus');if(!lastKeyboard&&((win.scrollY||win.pageYOffset||0)>0))win.scrollTo?.(0,0);}},150);});
   update();
 }
+// On-device keyboard event log (open the app with ?debug-input=1, turn off with ?debug-input=0).
+// Shows what iOS sends when a keyboard suggestion is tapped; drawn inside the open dialog so it stays on top.
+export function installInputDebug(win=window,doc=document){
+  let on=false;
+  try{const q=new URLSearchParams(win.location.search).get('debug-input');if(q!==null)win.localStorage.setItem('gymbro.debugInput',q==='1'?'1':'0');on=win.localStorage.getItem('gymbro.debugInput')==='1';}catch{}
+  if(!on)return false;
+  const lines=[],panel=doc.createElement('pre');
+  panel.setAttribute('aria-hidden','true');
+  panel.style.cssText='position:fixed;left:4px;right:4px;top:calc(env(safe-area-inset-top) + 4px);z-index:2147483647;margin:0;padding:6px;max-height:34vh;overflow:hidden;background:rgba(0,0,0,.85);color:#7f7;font:11px/1.35 ui-monospace,Menlo,monospace;white-space:pre-wrap;pointer-events:none;border-radius:8px';
+  const show=()=>{const host=doc.querySelector('dialog[open]')||doc.body;if(panel.parentNode!==host)host.appendChild(panel);panel.textContent=lines.join('\n');};
+  const log=(e)=>{
+    const t=e.target,v=typeof t?.value==='string'?JSON.stringify(t.value)+' ['+t.selectionStart+','+t.selectionEnd+']':'';
+    const extra=[e.inputType&&'it='+e.inputType,e.data!=null&&'data='+JSON.stringify(e.data),e.key&&'key='+JSON.stringify(e.key)+'/'+e.keyCode,e.isComposing&&'composing',e.dataTransfer&&'dt='+JSON.stringify(e.dataTransfer.getData?.('text/plain')),e.cancelable===false&&e.type==='beforeinput'&&'nocancel'].filter(Boolean).join(' ');
+    lines.push((performance.now()/1000).toFixed(2)+' '+e.type+' '+extra+' → '+v);if(lines.length>16)lines.shift();show();
+    if(e.type==='beforeinput')win.setTimeout(()=>{lines.push('   +0ms → '+(typeof t?.value==='string'?JSON.stringify(t.value):''));if(lines.length>16)lines.shift();show();},0);
+  };
+  for(const type of ['keydown','keyup','beforeinput','input','compositionstart','compositionupdate','compositionend','focusin','focusout'])doc.addEventListener(type,log,true);
+  lines.push('input debug on · modal='+Boolean(doc.querySelector('dialog[open]:modal'))+' · '+win.navigator.userAgent.replace(/^.*?\(/,'('));show();
+  return true;
+}
