@@ -660,22 +660,22 @@ dialog::backdrop{background:var(--scrim)}
 #quick-dialog .preview-row small{font-size:13px;line-height:1.45}
 #quick-dialog .exercise-picker{margin-bottom:4px}
 #quick-dialog .photo-tools .button{padding:8px 12px;min-height:44px}
-#editor.log-editor{overflow:hidden;max-height:min(92dvh,calc(var(--dialog-viewport,100dvh) - 12px))}
-#editor.log-editor .dialog-inner{display:flex;flex-direction:column;overflow:hidden;max-height:min(92dvh,calc(var(--dialog-viewport,100dvh) - 12px));padding:20px}
-#editor.log-editor .dialog-header{flex-shrink:0;margin-bottom:12px}
+#editor.log-editor,#note-dialog{overflow:hidden;max-height:min(92dvh,calc(var(--dialog-viewport,100dvh) - 12px))}
+#editor.log-editor .dialog-inner,#note-dialog .dialog-inner{display:flex;flex-direction:column;overflow:hidden;max-height:min(92dvh,calc(var(--dialog-viewport,100dvh) - 12px));padding:20px}
+#editor.log-editor .dialog-header,#note-dialog .dialog-header{flex-shrink:0;margin-bottom:12px}
 #editor.log-editor .dialog-header .eyebrow{display:none}
-#editor.log-editor .dialog-header h2{font-size:28px;line-height:1.15}
-#editor.log-editor #entry-form{display:flex;flex-direction:column;min-height:0;overflow:hidden}
-#editor.log-editor .editor-fields{min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;padding-right:4px}
-#editor.log-editor .editor-fields>div,#editor.log-editor .editor-fields>.field:has(textarea),#editor.log-editor .editor-fields>.field:has([name=food]),#editor.log-editor .editor-fields>.field:has([name=exercise]){grid-column:1/-1}
-#editor.log-editor .field{min-width:0;font-size:14px;margin-bottom:12px;gap:4px}
-#editor.log-editor input,#editor.log-editor select,#editor.log-editor textarea{font-size:16px;min-width:0;min-height:44px;padding:8px 10px}
-#editor.log-editor textarea{min-height:72px}
-#editor.log-editor .form-actions{flex-shrink:0;position:static;margin-top:8px;padding:10px 0 0}
-#editor.log-editor .form-error{flex-shrink:0;max-height:80px;overflow:auto}
+#editor.log-editor .dialog-header h2,#note-dialog .dialog-header h2{font-size:28px;line-height:1.15}
+#editor.log-editor #entry-form,#note-dialog #note-form{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+#editor.log-editor .editor-fields,#note-dialog .editor-fields{min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px;padding-right:4px}
+#editor.log-editor .editor-fields>div,#editor.log-editor .editor-fields>.field:has(textarea),#editor.log-editor .editor-fields>.field:has([name=food]),#editor.log-editor .editor-fields>.field:has([name=exercise]),#note-dialog .editor-fields>*{grid-column:1/-1}
+#editor.log-editor .field,#note-dialog .field{min-width:0;font-size:14px;margin-bottom:12px;gap:4px}
+#editor.log-editor input,#editor.log-editor select,#editor.log-editor textarea,#note-dialog input,#note-dialog select,#note-dialog textarea{font-size:16px;min-width:0;min-height:44px;padding:8px 10px}
+#editor.log-editor textarea,#note-dialog textarea{min-height:72px}
+#editor.log-editor .form-actions,#note-dialog .form-actions{flex-shrink:0;position:static;margin-top:8px;padding:10px 0 0}
+#editor.log-editor .form-error,#note-dialog .form-error{flex-shrink:0;max-height:80px;overflow:auto}
 @media(max-width:620px){
- #quick-dialog .dialog-inner,#quick-dialog.compose-dialog .dialog-inner,#editor.log-editor .dialog-inner{padding:16px 12px calc(12px + env(safe-area-inset-bottom))}
- #quick-dialog .dialog-header h2,#quick-dialog.compose-dialog .dialog-header h2,#editor.log-editor .dialog-header h2{font-size:25px}
+ #quick-dialog .dialog-inner,#quick-dialog.compose-dialog .dialog-inner,#editor.log-editor .dialog-inner,#note-dialog .dialog-inner{padding:16px 12px calc(12px + env(safe-area-inset-bottom))}
+ #quick-dialog .dialog-header h2,#quick-dialog.compose-dialog .dialog-header h2,#editor.log-editor .dialog-header h2,#note-dialog .dialog-header h2{font-size:25px}
  #quick-dialog .form-actions .button{flex:1;padding:10px 12px;font-size:15px;min-height:44px}
  #quick-dialog .form-actions .text-button{flex:0 0 auto;margin-left:0;font-size:14px}
  #quick-dialog .compose-meta{gap:10px}
@@ -719,13 +719,13 @@ dialog::backdrop{background:var(--scrim)}
 
 /* Anchor the sheet above the iOS keyboard, including Safari's viewport pan. */
 @media(max-width:700px){
- .keyboard-open #quick-dialog .dialog-header,.keyboard-open #quick-dialog.compose-dialog .dialog-header,.keyboard-open #editor.log-editor .dialog-header{margin-bottom:6px}
- .keyboard-open #quick-dialog .dialog-header h2,.keyboard-open #quick-dialog.compose-dialog .dialog-header h2,.keyboard-open #editor.log-editor .dialog-header h2{font-size:21px}
- .keyboard-open #quick-dialog .close-button,.keyboard-open #editor.log-editor .close-button{width:36px;height:36px;min-height:36px}
- .keyboard-open #quick-dialog .form-actions,.keyboard-open #quick-dialog.compose-dialog .form-actions,.keyboard-open #editor.log-editor .form-actions{padding-top:6px;margin-top:4px;gap:6px}
+ .keyboard-open #quick-dialog .dialog-header,.keyboard-open #quick-dialog.compose-dialog .dialog-header,.keyboard-open #editor.log-editor .dialog-header,.keyboard-open #note-dialog .dialog-header{margin-bottom:6px}
+ .keyboard-open #quick-dialog .dialog-header h2,.keyboard-open #quick-dialog.compose-dialog .dialog-header h2,.keyboard-open #editor.log-editor .dialog-header h2,.keyboard-open #note-dialog .dialog-header h2{font-size:21px}
+ .keyboard-open #quick-dialog .close-button,.keyboard-open #editor.log-editor .close-button,.keyboard-open #note-dialog .close-button{width:36px;height:36px;min-height:36px}
+ .keyboard-open #quick-dialog .form-actions,.keyboard-open #quick-dialog.compose-dialog .form-actions,.keyboard-open #editor.log-editor .form-actions,.keyboard-open #note-dialog .form-actions{padding-top:6px;margin-top:4px;gap:6px}
  .keyboard-open #quick-dialog .inline-suggestions{max-height:104px}
- .keyboard-open #quick-dialog .quick-content,.keyboard-open #editor.log-editor .editor-fields{scroll-padding-block:12px;overflow-anchor:none}
- .keyboard-open #quick-dialog input,.keyboard-open #editor.log-editor input{scroll-margin-block:12px}
+ .keyboard-open #quick-dialog .quick-content,.keyboard-open #editor.log-editor .editor-fields,.keyboard-open #note-dialog .editor-fields{scroll-padding-block:12px;overflow-anchor:none}
+ .keyboard-open #quick-dialog input,.keyboard-open #quick-dialog textarea,.keyboard-open #editor.log-editor input,.keyboard-open #editor.log-editor textarea,.keyboard-open #note-dialog input,.keyboard-open #note-dialog textarea{scroll-margin-block:12px}
 }
 
 /* Phone chart: fits the card, one left axis, values in the stats row and the tapped-day readout. */
@@ -1135,14 +1135,17 @@ body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;ba
    Fields are 16px+ on touch screens, so iOS never zooms.
    ========================================================================== */
 @media (max-width:620px){
-  dialog{position:fixed;inset:0 0 auto 0;top:calc(var(--dialog-viewport-top,0px) + env(safe-area-inset-top) + 8px);margin:0 auto;width:calc(100% - 16px);max-width:none;max-height:calc(var(--dialog-viewport,100dvh) - env(safe-area-inset-top) - 16px);border:1px solid var(--line);border-radius:22px;overflow:auto;overscroll-behavior:contain}
-  #quick-dialog,#editor.log-editor{overflow:hidden;max-height:calc(var(--dialog-viewport,100dvh) - env(safe-area-inset-top) - 16px)}
-  #quick-dialog .dialog-inner,#quick-dialog.compose-dialog .dialog-inner,#editor.log-editor .dialog-inner{max-height:calc(var(--dialog-viewport,100dvh) - env(safe-area-inset-top) - 18px);padding:16px 14px 14px}
+  dialog{position:fixed;inset:0 0 auto 0;top:calc(max(var(--dialog-viewport-top,0px),env(safe-area-inset-top)) + 8px);margin:0 auto;width:calc(100% - 16px);max-width:none;max-height:calc(var(--dialog-viewport,100dvh) - max(0px,env(safe-area-inset-top) - var(--dialog-viewport-top,0px)) - 16px);border:1px solid var(--line);border-radius:22px;overflow:auto;overscroll-behavior:contain}
+  #quick-dialog,#editor.log-editor,#note-dialog{overflow:hidden;max-height:calc(var(--dialog-viewport,100dvh) - max(0px,env(safe-area-inset-top) - var(--dialog-viewport-top,0px)) - 16px)}
+  #quick-dialog .dialog-inner,#quick-dialog.compose-dialog .dialog-inner,#editor.log-editor .dialog-inner,#note-dialog .dialog-inner{max-height:calc(var(--dialog-viewport,100dvh) - max(0px,env(safe-area-inset-top) - var(--dialog-viewport-top,0px)) - 18px);padding:16px 14px 14px}
   .dialog-inner{padding:18px 16px 16px}
   .form-actions{bottom:-16px;padding-bottom:8px}
   #quick-dialog.compose-dialog .form-actions{bottom:auto;padding-bottom:0}
   /* While a field is focused, leave room under the content so even the last field can be lifted. */
-  .field-focus #quick-dialog .quick-content,.field-focus #editor.log-editor .editor-fields{padding-bottom:45vh}
+  .field-focus #quick-dialog .quick-content,.field-focus #editor.log-editor .editor-fields,.field-focus #note-dialog .editor-fields{padding-bottom:45vh}
+  /* While the iOS keyboard is open for page-level inputs, size .shell to the visual viewport and hide bottom chrome. */
+  .keyboard-open .shell{top:var(--dialog-viewport-top,0px);bottom:auto;height:var(--dialog-viewport,100dvh);padding-bottom:24px}
+  .keyboard-open .sidebar,.keyboard-open .floating-log-actions,.keyboard-open .notes-fab-btn{opacity:0;visibility:hidden;pointer-events:none}
   dialog[open]{animation:sheet-drop .24s cubic-bezier(.2,.8,.2,1)}
 }
 @keyframes sheet-drop{from{transform:translateY(-24px);opacity:0}}
@@ -1714,6 +1717,11 @@ body:has(dialog[open]) .notes-fab-btn{opacity:0;visibility:hidden;pointer-events
   .notes-fab-body{padding-bottom:calc(16px + env(safe-area-inset-bottom))}
   .notes-fab-body.notes-fab-trainer-body{padding-bottom:12px}
   .notes-fab-form{padding-bottom:calc(14px + env(safe-area-inset-bottom))}
+  .keyboard-open .notes-fab-root.is-open .notes-fab-panel,.field-focus .notes-fab-root.is-open .notes-fab-panel{top:calc(max(var(--dialog-viewport-top,0px),env(safe-area-inset-top)) + 8px);bottom:auto;height:calc(var(--dialog-viewport,100dvh) - max(0px,env(safe-area-inset-top) - var(--dialog-viewport-top,0px)) - 16px);max-height:calc(var(--dialog-viewport,100dvh) - max(0px,env(safe-area-inset-top) - var(--dialog-viewport-top,0px)) - 16px)}
+  .keyboard-open .notes-fab-head,.field-focus .notes-fab-head{padding:10px 14px 8px}
+  .keyboard-open .notes-fab-head h2,.field-focus .notes-fab-head h2{font-size:21px}
+  .keyboard-open .notes-fab-form,.field-focus .notes-fab-form{padding:8px 14px 10px;gap:6px}
+  .keyboard-open .notes-fab-field textarea,.field-focus .notes-fab-field textarea{min-height:56px}
 }
 @media (prefers-reduced-motion:no-preference){
   .notes-fab-backdrop{transition:opacity .22s ease,visibility .22s ease}

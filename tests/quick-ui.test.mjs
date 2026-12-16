@@ -694,3 +694,27 @@ test('estimate-workouts-groq auto-runs sequentially for unknown exercises only, 
  assert.match(c.dialog.innerHTML,/Áp dụng kết quả/);
  assert.doesNotMatch(c.dialog.innerHTML,/estimate-exercise-groq/);
 });
+
+test('Opening meal composer updates food library in place after loadFoods resolves so iOS keyboard stays open',async t=>{
+ const c=composer(t);
+ let resolveFoods,htmlWrites=0;
+ const quickFoodsEl={innerHTML:''};
+ c.dialog.querySelector=s=>s==='.compose-food-library .quick-foods'?quickFoodsEl:null;
+ let rawHtml='';
+ Object.defineProperty(c.dialog,'innerHTML',{get:()=>rawHtml,set:v=>{rawHtml=v;htmlWrites++;}});
+ c.state.repo.loadFoods=()=>new Promise(resolve=>{resolveFoods=resolve;});
+ const pending=c.ui.open('meals');
+ assert.equal(htmlWrites,1,'initial drawCompose renders dialog once');
+ // User starts typing while loadFoods is still in flight.
+ c.values.set('#compact-food',{value:'Ức gà'});
+ c.values.set('#compact-unit',{value:'tô',dataset:{key:''},innerHTML:''});
+ const sugEl={hidden:true,innerHTML:''};
+ c.values.set('#food-suggestions',sugEl);
+ c.dialogEvents.input({target:{id:'compact-food'}});
+ resolveFoods([{id:'chicken',name:'Ức gà nướng',serving_label:'100 g',serving_g:100}]);
+ await pending;
+ assert.equal(htmlWrites,1,'async loadFoods must NOT replace dialog.innerHTML and dismiss the iOS keyboard');
+ assert.match(quickFoodsEl.innerHTML,/Ức gà nướng/);
+ assert.equal(sugEl.hidden,false,'inline suggestions refresh with newly loaded foods');
+ assert.match(sugEl.innerHTML,/Ức gà nướng/);
+});

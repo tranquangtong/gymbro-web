@@ -62,18 +62,5 @@
 - Relevant tests: required
 - Cross-review: disabled
 - Routing: custom
-  - Code / Backend / Scripts: CODEX (balanced)
-  - UI / Webview / Docs: CLAUDE (balanced)
-  - Tests & Build: CLAUDE (lean)
-  - Diff / Bug Review: CODEX (lean)
-  - Research / Bulk Read: AGY (fast)
-  - Document / Config / File Search: OPENCODE (fast)
-  - Hard Bug / Refactor: AGY (top)
-
-### Role models
-
-- AGY: fast = "MODEL_PLACEHOLDER_M527", lean = "MODEL_PLACEHOLDER_M526", balanced = "MODEL_PLACEHOLDER_M534", top = "MODEL_PLACEHOLDER_M533", deep = "MODEL_PLACEHOLDER_M437"
-- CLAUDE: fast = "haiku" ("low"), lean = "haiku" ("low"), balanced = "sonnet" ("medium"), top = "opus" ("medium"), deep = "opus" ("high")
-- CODEX: fast = "gpt-6.1-terra" ("low"), lean = "gpt-6.1-terra" ("medium"), balanced = "gpt-6.2-sol" ("medium"), top = "gpt-6.2-sol" ("medium"), deep = "gpt-6.2-sol" ("high")
-- OPENCODE: fast = "opencode/deepseek-v4.1-flash-free" ("low"), lean = "opencode/deepseek-v4.1-flash-free" ("low"), balanced = "opencode/deepseek-v4.1-flash-free", top = "opencode/deepseek-v4.1-flash-free", deep = "opencode/deepseek-v4.1-flash-free"
+- Routing & role models: managed live by Agents Collab Settings (active preset per lead; do not override in collab.md).
 <!-- antigem-collab:end -->

@@ -63,3 +63,30 @@ test('Unchanged viewport bounds skip redundant root style writes on input, and f
  assert.deepEqual(events,['read-field','read-container','add:field-focus']);
  assert.ok(container.scrollTop>0);
 });
+test('iOS Safari edge cases: negative offsetTop clamps to 0, tall textarea stays put, shell scrolls, and keyboard close resets stuck window scroll',()=>{
+ // Overscroll bounce can report negative offsetTop; clamp to 0 so dialogs never slide off-screen.
+ assert.equal(viewportBounds({innerHeight:800,visualViewport:{height:800,offsetTop:-18,scale:1}}).top,0);
+ // Tall textarea spanning the visible window must not snap back to its top while typing.
+ assert.equal(fieldScrollDelta({top:120,bottom:520},{top:150,bottom:400},{top:0,height:420}),0);
+ // Page-level input inside .shell scrolls .shell above the keyboard, and closing keyboard resets window.scrollY.
+ const listeners={},queue=[],scrolled=[];
+ const shell={scrollTop:0,getBoundingClientRect:()=>({top:0,bottom:360})};
+ const pageField={matches:()=>true,closest:s=>s==='.shell'?shell:null,getBoundingClientRect:()=>({top:330,bottom:380})};
+ const doc={
+  activeElement:pageField,
+  documentElement:{style:{setProperty(){}},classList:{toggle(){},add(){},remove(){}}},
+  addEventListener:(k,v)=>{(listeners['doc:'+k]??=[]).push(v);}
+ };
+ const win={
+  innerHeight:800,scrollY:92,
+  scrollTo:(x,y)=>scrolled.push([x,y]),
+  visualViewport:{height:360,offsetTop:0,scale:1,addEventListener:(k,v)=>listeners['view:'+k]=v},
+  addEventListener(){},requestAnimationFrame:f=>queue.push(f),setTimeout(fn){fn();}
+ };
+ installDialogViewport(win,doc);
+ assert.ok(shell.scrollTop>0,'page input inside .shell is scrolled above the keyboard');
+ assert.equal(scrolled.length,0,'do not reset scroll while keyboard is open');
+ win.visualViewport.height=800;doc.activeElement=null;
+ listeners['view:resize']();queue.shift()();
+ assert.deepEqual(scrolled,[[0,0]],'closing keyboard resets stuck iOS window scroll');
+});

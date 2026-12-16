@@ -1,4 +1,4 @@
-<!-- architecture: 048d1af2d8ac654687797efe98770c3265786f0d -->
+<!-- architecture: 5b51a352e1819244208dabfa5055d19a2eba446f -->
 # GymBro Web Architecture
 
 GymBro is a zero-build static ES-module PWA for daily nutrition, workout, and body-progress logging, backed by a Cloudflare Worker API + D1 database and Firebase Authentication.

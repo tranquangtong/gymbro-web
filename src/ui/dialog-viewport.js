@@ -1,8 +1,8 @@
-// Native dialogs are positioned in the layout viewport on iOS. The keyboard
-// changes the visual viewport's height AND offset, so height alone is not enough.
+// Native dialogs and fixed sheets are positioned in the layout viewport on iOS.
+// The keyboard changes the visual viewport's height AND offset, so height alone is not enough.
 export function viewportBounds(win){
   const view=win.visualViewport;
-  return {height:view?.height||win.innerHeight,top:view?.offsetTop||0,
+  return {height:view?.height||win.innerHeight,top:Math.max(0,view?.offsetTop||0),
     // visualViewport.height shrinks both with the keyboard and with zoom; multiplying by scale undoes
     // the zoom, so a keyboard is still detected when Safari has zoomed in (it used to require scale 1).
     keyboard:!!view&&win.innerHeight-view.height*(view.scale||1)>120};
@@ -11,6 +11,8 @@ export function fieldScrollDelta(field,container,viewport,suggestionBottom=field
   const top=Math.max(container.top,viewport.top)+10;
   const bottom=Math.min(container.bottom,viewport.top+viewport.height)-12;
   if(bottom<=top)return 0;
+  // A tall textarea already spanning the visible window should not snap back to its top while typing.
+  if(field.top<top&&field.bottom>bottom)return 0;
   if(field.top<top)return field.top-top;
   // Keep the input visible first; show a suggestion when there is enough room.
   const end=Math.min(suggestionBottom,field.bottom+64);
@@ -25,19 +27,31 @@ export function focusLiftDelta(field,container,viewHeight,gap=12){
   return Math.max(0,field.top-(container.top+gap));
 }
 const EDITABLE='input:not([type=file]):not([type=hidden]):not([type=date]):not([type=checkbox]):not([type=radio]),textarea';
+function activeScrollContainer(field){
+  if(!field?.matches?.(EDITABLE))return null;
+  if(field.closest('dialog[open]'))return field.closest('.quick-content,.editor-fields');
+  if(field.closest('.notes-fab-root.is-open'))return null;
+  return field.closest('.shell');
+}
+function isSheetEditable(field){
+  return Boolean(field?.matches?.(EDITABLE)&&(field.closest('dialog[open]')||field.closest('.notes-fab-root.is-open')));
+}
 export function installDialogViewport(win=window,doc=document){
   let scheduled=false,lastHeight=null,lastTop=null,lastKeyboard=null;
   const update=()=>{
     scheduled=false;
     const bounds=viewportBounds(win),root=doc.documentElement;
+    const heightPx=Math.round(bounds.height),topPx=Math.round(bounds.top);
+    const wasKeyboard=lastKeyboard;
     // Only write CSS variables/classes when viewport bounds actually change so keystrokes do not invalidate document styles.
-    if(bounds.height!==lastHeight){lastHeight=bounds.height;root.style.setProperty('--dialog-viewport',bounds.height+'px');}
-    if(bounds.top!==lastTop){lastTop=bounds.top;root.style.setProperty('--dialog-viewport-top',bounds.top+'px');}
+    if(heightPx!==lastHeight){lastHeight=heightPx;root.style.setProperty('--dialog-viewport',heightPx+'px');}
+    if(topPx!==lastTop){lastTop=topPx;root.style.setProperty('--dialog-viewport-top',topPx+'px');}
     if(bounds.keyboard!==lastKeyboard){lastKeyboard=bounds.keyboard;root.classList.toggle('keyboard-open',bounds.keyboard);}
+    // iOS Safari can leave window.scrollY > 0 after the keyboard closes on an overflow:hidden body.
+    if(wasKeyboard&&!bounds.keyboard&&((win.scrollY||win.pageYOffset||0)>0))win.scrollTo?.(0,0);
     const field=doc.activeElement;
     // Only fields that bring up the keyboard; a <select> opens a picker, scrolling for it only made the sheet jump.
-    if(!field?.matches?.(EDITABLE)||!field.closest('dialog[open]'))return;
-    const container=field.closest('.quick-content,.editor-fields');
+    const container=activeScrollContainer(field);
     if(!container)return;
     const suggestion=field.closest('.name-field-group')?.querySelector('.inline-suggestions:not([hidden]) .suggestion-button');
     const delta=fieldScrollDelta(field.getBoundingClientRect(),container.getBoundingClientRect(),bounds,suggestion?.getBoundingClientRect().bottom);
@@ -52,12 +66,12 @@ export function installDialogViewport(win=window,doc=document){
   // Synchronously on focus (before the keyboard animates): measure first to avoid layout thrash,
   // then mark the page as editing and lift the field into the upper part of the sheet.
   doc.addEventListener('focusin',e=>{
-    const field=e.target;if(!field?.matches?.(EDITABLE)||!field.closest('dialog[open]'))return;
-    const container=field.closest('.quick-content,.editor-fields');if(!container)return;
-    const delta=focusLiftDelta(field.getBoundingClientRect(),container.getBoundingClientRect(),win.visualViewport?.height||win.innerHeight);
+    const field=e.target;if(!isSheetEditable(field))return;
+    const container=field.closest('dialog[open]')?field.closest('.quick-content,.editor-fields'):null;
+    const delta=container?focusLiftDelta(field.getBoundingClientRect(),container.getBoundingClientRect(),win.visualViewport?.height||win.innerHeight):0;
     doc.documentElement.classList.add('field-focus');
     if(delta)container.scrollTop+=delta;
   });
-  doc.addEventListener('focusout',()=>{win.setTimeout(()=>{const f=doc.activeElement;if(!(f?.matches?.(EDITABLE)&&f.closest('dialog[open]')))doc.documentElement.classList.remove('field-focus');},150);});
+  doc.addEventListener('focusout',()=>{win.setTimeout(()=>{const f=doc.activeElement;if(!isSheetEditable(f)){doc.documentElement.classList.remove('field-focus');if(!lastKeyboard&&((win.scrollY||win.pageYOffset||0)>0))win.scrollTo?.(0,0);}},150);});
   update();
 }
