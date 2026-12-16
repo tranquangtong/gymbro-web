@@ -718,3 +718,17 @@ test('Opening meal composer updates food library in place after loadFoods resolv
  assert.equal(sugEl.hidden,false,'inline suggestions refresh with newly loaded foods');
  assert.match(sugEl.innerHTML,/Ức gà nướng/);
 });
+
+test('iOS composing input keeps the suggestion list untouched until compositionend, and skips no-op rewrites',async t=>{
+ const c=composer(t);
+ await c.ui.open('meals');
+ let writes=0,html='';
+ const foodSuggestions={hidden:true,get innerHTML(){return html;},set innerHTML(v){writes++;html=v;}};
+ c.values.set('#food-suggestions',foodSuggestions);c.values.set('#compact-food',{value:'chu'});
+ c.dialogEvents.input({target:{id:'compact-food'},isComposing:true});
+ assert.equal(writes,0,'no DOM writes while iOS holds an uncommitted word');
+ c.dialogEvents.compositionend({target:{id:'compact-food'}});
+ assert.equal(writes,1);assert.equal(foodSuggestions.hidden,false);assert.match(html,/Chuối/);
+ c.dialogEvents.input({target:{id:'compact-food'}});
+ assert.equal(writes,1,'same matches do not rewrite the list next to the focused field');
+});

@@ -37,9 +37,9 @@ function isSheetEditable(field){
   return Boolean(field?.matches?.(EDITABLE)&&(field.closest('dialog[open]')||field.closest('.notes-fab-root.is-open')));
 }
 export function installDialogViewport(win=window,doc=document){
-  let scheduled=false,lastHeight=null,lastTop=null,lastKeyboard=null;
+  let scheduled=false,lastHeight=null,lastTop=null,lastKeyboard=null,typingOnly=false,composing=false;
   const update=()=>{
-    scheduled=false;
+    scheduled=false;const typing=typingOnly;typingOnly=false;
     const bounds=viewportBounds(win),root=doc.documentElement;
     const heightPx=Math.round(bounds.height),topPx=Math.round(bounds.top);
     const wasKeyboard=lastKeyboard;
@@ -53,16 +53,22 @@ export function installDialogViewport(win=window,doc=document){
     // Only fields that bring up the keyboard; a <select> opens a picker, scrolling for it only made the sheet jump.
     const container=activeScrollContainer(field);
     if(!container)return;
-    const suggestion=field.closest('.name-field-group')?.querySelector('.inline-suggestions:not([hidden]) .suggestion-button');
+    // While typing, iOS keeps a pending QuickType/Vietnamese word on the field; scrolling its container then
+    // drops the tapped suggestion. Only rescue a field that went off-screen; never chase the suggestion list.
+    if(typing&&composing)return;
+    const suggestion=typing?null:field.closest('.name-field-group')?.querySelector('.inline-suggestions:not([hidden]) .suggestion-button');
     const delta=fieldScrollDelta(field.getBoundingClientRect(),container.getBoundingClientRect(),bounds,suggestion?.getBoundingClientRect().bottom);
     if(delta)container.scrollTop+=delta;
   };
-  const schedule=()=>{if(!scheduled){scheduled=true;win.requestAnimationFrame(update);}};
-  win.visualViewport?.addEventListener('resize',schedule);
-  win.visualViewport?.addEventListener('scroll',schedule);
-  win.addEventListener('resize',schedule);
-  doc.addEventListener('focusin',schedule);
-  doc.addEventListener('input',schedule);
+  const schedule=(fromInput=false)=>{if(!scheduled){scheduled=true;typingOnly=fromInput===true;win.requestAnimationFrame(update);}else if(fromInput!==true)typingOnly=false;};
+  const layoutChange=()=>schedule(false);
+  win.visualViewport?.addEventListener('resize',layoutChange);
+  win.visualViewport?.addEventListener('scroll',layoutChange);
+  win.addEventListener('resize',layoutChange);
+  doc.addEventListener('focusin',layoutChange);
+  doc.addEventListener('input',e=>{composing=Boolean(e?.isComposing);schedule(true);});
+  doc.addEventListener('compositionstart',()=>{composing=true;});
+  doc.addEventListener('compositionend',()=>{composing=false;});
   // Synchronously on focus (before the keyboard animates): measure first to avoid layout thrash,
   // then mark the page as editing and lift the field into the upper part of the sheet.
   doc.addEventListener('focusin',e=>{

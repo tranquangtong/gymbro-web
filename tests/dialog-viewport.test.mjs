@@ -90,3 +90,17 @@ test('iOS Safari edge cases: negative offsetTop clamps to 0, tall textarea stays
  listeners['view:resize']();queue.shift()();
  assert.deepEqual(scrolled,[[0,0]],'closing keyboard resets stuck iOS window scroll');
 });
+test('Typing does not scroll the sheet to chase the suggestion list, and composing never scrolls',()=>{
+ const listeners={},queue=[];
+ const container={scrollTop:0,getBoundingClientRect:()=>({top:120,bottom:400})};
+ const suggestion={getBoundingClientRect:()=>({bottom:460})};
+ const field={matches:()=>true,closest:s=>s==='dialog[open]'?{}:s==='.quick-content,.editor-fields'?container:s==='.name-field-group'?{querySelector:()=>suggestion}:null,getBoundingClientRect:()=>({top:300,bottom:344})};
+ const doc={activeElement:field,documentElement:{style:{setProperty(){}},classList:{toggle(){},add(){},remove(){}}},addEventListener:(k,v)=>{(listeners['doc:'+k]??=[]).push(v);}};
+ const win={innerHeight:800,visualViewport:{height:420,offsetTop:0,scale:1,addEventListener:(k,v)=>listeners['view:'+k]=v},addEventListener(){},requestAnimationFrame:f=>queue.push(f),setTimeout(){}};
+ installDialogViewport(win,doc);
+ const initial=container.scrollTop;
+ listeners['doc:input'].forEach(fn=>fn({target:field,isComposing:false}));queue.shift()();
+ assert.equal(container.scrollTop,initial,'input alone does not scroll for suggestions');
+ listeners['view:resize']();queue.shift()();
+ assert.ok(container.scrollTop>initial,'a real viewport change still reveals the suggestion');
+});

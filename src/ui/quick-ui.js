@@ -190,13 +190,16 @@ export function createQuickUI(env){
     const chip=x=>btn('+ '+esc(x.name),'insert-exercise','chip-button',`data-exercise="${esc(x.key)}" title="${esc(x.name+' · '+KINDS[x.kind])}"`);
     return `<section class="exercise-picker" aria-label="Bài tập quen"><p class="section-label">Bài tập quen</p><div class="exercise-chips">${choices.slice(0,6).map(chip).join('')}</div><details class="exercise-library"><summary>Tất cả bài tập (${choices.length})</summary><div class="exercise-library-list">${choices.map(x=>`<div>${chip(x)}<small>${esc(KINDS[x.kind])}</small></div>`).join('')}</div></details></section>`;
   }
+  const renderedSuggestions=new WeakMap();
   function renderNameSuggestions(id){
     const meal=id==='compact-food',target=$(meal?'#food-suggestions':'#exercise-suggestions');if(!target)return;
     const query=norm(meal?ctx.food:ctx.exercise),key=meal?'':exerciseKey(ctx.exercise);
     const all=meal?(library.length?library:DEFAULT_FOODS):exerciseChoices(getState().data.WebWorkouts,ctx.date,exerciseLib());
     const matches=query?all.filter(x=>norm(x.name).includes(query)||(key&&x.key.includes(key))).slice(0,5):[];
-    target.hidden=!matches.length;
-    target.innerHTML=matches.map(x=>meal?btn(esc(x.name),'insert-food','suggestion-button',`data-id="${esc(x.id)}"`):btn(`<span>${esc(x.name)}</span><small>${esc(KINDS[x.kind])}</small>`,'insert-exercise','suggestion-button',`data-exercise="${esc(x.key)}"`)).join('');
+    const html=matches.map(x=>meal?btn(esc(x.name),'insert-food','suggestion-button',`data-id="${esc(x.id)}"`):btn(`<span>${esc(x.name)}</span><small>${esc(KINDS[x.kind])}</small>`,'insert-exercise','suggestion-button',`data-exercise="${esc(x.key)}"`)).join('');
+    // Rewriting unchanged markup next to the focused field resets iOS's QuickType word, so skip no-op writes.
+    if(target.hidden!==!matches.length)target.hidden=!matches.length;
+    if(renderedSuggestions.get(target)!==html){renderedSuggestions.set(target,html);target.innerHTML=html;}
   }
   // Amount unit: a library food is measured in its own serving (or grams when known); anything
   // else takes a free unit (trái, tô, chén…) that is written into the portion.
@@ -663,9 +666,16 @@ export function createQuickUI(env){
     const text=e.clipboardData?.getData('text/plain')||e.clipboardData?.getData('text')||'';if(!text.trim())return;
     e.preventDefault();Promise.resolve(pasteResult(text)).catch(error);
   });
+  function composeInputEffects(id){
+    if(['compact-food','compact-exercise'].includes(id))renderNameSuggestions(id);if(id==='compact-food')syncUnits();
+    if(id!=='photo-target'){ctx.preview=null;const preview=$('#quick-preview');if(preview?.firstChild)preview.innerHTML='';dialog.querySelector('[data-quick="save"]')?.remove();}
+  }
+  dialog.addEventListener('compositionend',e=>{if(readOnly()||ctx?.view!=='compose')return;syncComposeFields();schedulePersistCompose();composeInputEffects(e.target.id);});
   dialog.addEventListener('input',e=>{
     if(readOnly())return;
-    if(ctx?.view==='compose'){syncComposeFields();schedulePersistCompose();if(['compact-food','compact-exercise'].includes(e.target.id))renderNameSuggestions(e.target.id);if(e.target.id==='compact-food')syncUnits();if(!['photo-target'].includes(e.target.id)){ctx.preview=null;const preview=$('#quick-preview');if(preview)preview.innerHTML='';dialog.querySelector('[data-quick="save"]')?.remove();}}
+    if(ctx?.view==='compose'){syncComposeFields();schedulePersistCompose();
+      // iOS (Vietnamese/QuickType) keeps an uncommitted word while composing; touching the DOM then drops it.
+      if(!e.isComposing)composeInputEffects(e.target.id);}
     if(e.target.id==='estimate-output'){estimate.text=e.target.value;schedulePersistEstimate();estimate.result=null;dialog.querySelector('[data-quick="apply-estimate"]')?.remove();}
     if(e.target.id==='session-minutes'&&estimate?.q){estimate.sessionMinutes=e.target.value;estimate.q=null;estimate.result=null;drawEstimate();}
   });
