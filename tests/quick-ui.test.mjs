@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-import {createQuickUI,ESTIMATE_HELP_KEY,shouldAutoShowHelp,createDemoPlayer} from '../src/ui/quick-ui.js';
+import {createQuickUI,NAME_SETTLE_MS,ESTIMATE_HELP_KEY,shouldAutoShowHelp,createDemoPlayer} from '../src/ui/quick-ui.js';
 import {ADMIN_EMAIL} from '../src/data/firebase.js';
 
+const settle=()=>new Promise(r=>setTimeout(r,NAME_SETTLE_MS+20));
 // Exercise the real composer without a browser or a live database.
 function composer(t,saved={}){
  const events={},dialogEvents={},values=new Map(),storage=new Map(Object.entries(saved)),toasts=[];
@@ -77,6 +78,7 @@ test('Quick exercise suggestions resolve spelling variants to one choice with th
  c.values.set('#compact-exercise',input);
  c.values.set('#exercise-suggestions',suggestions);
  c.dialogEvents.input({target:input});
+ await settle();
  assert.equal(suggestions.hidden,false);
  assert.equal(suggestions.innerHTML.match(/data-exercise=/g)?.length,1);
  assert.match(suggestions.innerHTML,/Reverse grip lat pulldown.*Có trợ lực/);
@@ -164,6 +166,7 @@ test('Meal and exercise name suggestions stay inline with no native datalist pop
  const foodSuggestions={hidden:true,innerHTML:''};
  c.values.set('#food-suggestions',foodSuggestions);c.values.set('#compact-food',{value:'chu'});
  c.dialogEvents.input({target:{id:'compact-food'}});
+ await settle();
  assert.equal(foodSuggestions.hidden,false);assert.match(foodSuggestions.innerHTML,/Chuối/);
  c.click('insert-food',{id:'banana'});
  assert.match(c.dialog.innerHTML,/id="compact-food"[^>]*value="Chuối"/);
@@ -172,6 +175,7 @@ test('Meal and exercise name suggestions stay inline with no native datalist pop
  const exercises={hidden:true,innerHTML:''};
  c.values.set('#exercise-suggestions',exercises);c.values.set('#compact-exercise',{value:'pull'});
  c.dialogEvents.input({target:{id:'compact-exercise'}});
+ await settle();
  assert.equal(exercises.hidden,false);assert.match(exercises.innerHTML,/Assisted pull up/);
  const [,key]=exercises.innerHTML.match(/data-exercise="([^"]+)"><span>Assisted pull up/);
  c.click('insert-exercise',{exercise:key});
@@ -412,10 +416,12 @@ test('Typing in the composer debounces sessionStorage writes, flushes on close, 
  c.dialogEvents.input({target:{id:'compact-food'}});
  c.values.set('#compact-food',{value:'chu'});
  c.dialogEvents.input({target:{id:'compact-food'}});
- assert.equal(foodSuggestions.hidden,false,'in-memory suggestions still update synchronously');
+ assert.equal(foodSuggestions.hidden,true,'suggestions wait until the iOS keyboard finishes rewriting the word');
  assert.equal(writes.length,0,'rapid typing coalesces sessionStorage writes');
- assert.equal(timers.size,1);
- const [entry]=[...timers.values()];timers.clear();entry.fn();
+ assert.equal(timers.size,2);
+ const run=ms=>{for(const [id,e] of timers)if(e.ms===ms){timers.delete(id);e.fn();}};
+ run(NAME_SETTLE_MS);assert.equal(foodSuggestions.hidden,false);assert.equal(writes.length,0);
+ run(300);
  assert.equal(writes.length,1);
  assert.match(writes[0][1],/"food":"chu"/);
 
@@ -423,7 +429,7 @@ test('Typing in the composer debounces sessionStorage writes, flushes on close, 
  c.dialogEvents.input({target:{id:'compact-food'}});
  assert.equal(writes.length,1);
  c.click('close');
- assert.equal(timers.size,0);
+ assert.equal([...timers.values()].filter(e=>e.ms===300||e.ms===NAME_SETTLE_MS).length,0);
  assert.equal(writes.length,2,'closing flushes the latest typed draft immediately');
  assert.match(writes[1][1],/"food":"chuối chín"/);
 
@@ -720,6 +726,7 @@ test('Opening meal composer updates food library in place after loadFoods resolv
 });
 
 test('iOS composing input keeps the suggestion list untouched until compositionend, and skips no-op rewrites',async t=>{
+ await settle();// let a debounced render from an earlier test finish first (tests share the global document mock)
  const c=composer(t);
  await c.ui.open('meals');
  let writes=0,html='';
@@ -728,7 +735,22 @@ test('iOS composing input keeps the suggestion list untouched until compositione
  c.dialogEvents.input({target:{id:'compact-food'},isComposing:true});
  assert.equal(writes,0,'no DOM writes while iOS holds an uncommitted word');
  c.dialogEvents.compositionend({target:{id:'compact-food'}});
+ assert.equal(writes,0,'not even right after compositionend: the keyboard may still be rewriting the word');
+ await settle();
  assert.equal(writes,1);assert.equal(foodSuggestions.hidden,false);assert.match(html,/Chuối/);
- c.dialogEvents.input({target:{id:'compact-food'}});
+ c.dialogEvents.input({target:{id:'compact-food'}});await settle();
  assert.equal(writes,1,'same matches do not rewrite the list next to the focused field');
+});
+
+test('iOS bilingual keyboard word rewrite (delete word, insert word) never shows/hides suggestions mid-rewrite',async t=>{
+ const c=composer(t);
+ await c.ui.open('meals');
+ let writes=0,html='',hidden=true;
+ const list={get hidden(){return hidden;},set hidden(v){writes++;hidden=v;},get innerHTML(){return html;},set innerHTML(v){writes++;html=v;}};
+ c.values.set('#food-suggestions',list);
+ // Typing "g" after "chả trun": iOS deletes "trun" one char at a time, then inserts "trung".
+ for(const v of ['chả tru','chả tr','chả t','chả ','chả trung']){c.values.set('#compact-food',{value:v});c.dialogEvents.input({target:{id:'compact-food'}});}
+ assert.equal(writes,0,'"chả " matches a food for one step, but the list must not flicker while the keyboard rewrites');
+ await settle();
+ assert.equal(hidden,true,'only the settled word "chả trung" is matched');
 });

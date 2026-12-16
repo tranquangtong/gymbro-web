@@ -10,6 +10,8 @@ import {today,dateLabel,uid,active,latestProfile,num,norm,MEALS,KINDS,setsOf,exe
 import {DEFAULT_FOODS,parseMeals,parseWorkouts,compactWorkout,ensureWorkoutDay,MEAL_UNITS,findFood,validateFood,makeRequest,requestPrompt,parseEstimate,needsMealEstimate} from '../core/quick.js';
 import {compressPhoto,copyText,photoFile,downloadFile,labeledPhotoBlob,labeledPhotoFile,canCopyImages,canShareFiles,collageBlob} from '../core/media.js';
 
+// Quiet time after the last keystroke before name suggestions update (see scheduleNameEffects).
+export const NAME_SETTLE_MS=250;
 export const ESTIMATE_HELP_KEY='gymbro.estimateHelpSeen';
 export function shouldAutoShowHelp(storage){if(!storage?.getItem)return false;try{return !storage.getItem(ESTIMATE_HELP_KEY);}catch{return false;}}
 
@@ -163,7 +165,8 @@ export function createQuickUI(env){
   function syncComposeFields(){if(!ctx||ctx.view!=='compose')return;ctx.text=$('#quick-text')?.value??ctx.text;ctx.date=$('#quick-date')?.value||ctx.date;ctx.meal=$('#quick-meal')?.value||ctx.meal;for(const key of ['food','amount','unit','exercise','count','reps','kg','kind','duration','incline','speed'])ctx[key]=$('#compact-'+key)?.value??ctx[key];ctx.photoTarget=Number($('#photo-target')?.value??ctx.photoTarget??0);drafts.set(ctx.scope+ctx.type,ctx);}
   function persistComposeDraft(){if(readOnly()||!ctx||ctx.view!=='compose')return;try{sessionStorage.setItem(draftKey(ctx.type,ctx.scope),JSON.stringify({text:ctx.text,date:ctx.date,meal:ctx.meal,method:ctx.method,food:ctx.food,amount:ctx.amount,unit:ctx.unit,exercise:ctx.exercise,count:ctx.count,reps:ctx.reps,kg:ctx.kg,kind:ctx.kind,duration:ctx.duration,incline:ctx.incline,speed:ctx.speed}));}catch{}}
   const schedulePersistCompose=debounce(persistComposeDraft,300);
-  function rememberCompose(){schedulePersistCompose.cancel();syncComposeFields();persistComposeDraft();}
+  const scheduleNameEffects=debounce(id=>{if(ctx?.view!=='compose'||!dialog.open)return;renderNameSuggestions(id);if(id==='compact-food')syncUnits();},NAME_SETTLE_MS);
+  function rememberCompose(){scheduleNameEffects.flush();schedulePersistCompose.cancel();syncComposeFields();persistComposeDraft();}
   function close(){if(busy)return;stopDemo();rememberCompose();schedulePersistEstimate.flush();dialog.close();}
   async function open(type,opts={}){
     if(readOnly()||!writable())return;flushDrafts();const currentScope=scope();let draft={};try{draft=JSON.parse(sessionStorage.getItem(draftKey(type))||'{}');}catch{}
@@ -666,8 +669,11 @@ export function createQuickUI(env){
     const text=e.clipboardData?.getData('text/plain')||e.clipboardData?.getData('text')||'';if(!text.trim())return;
     e.preventDefault();Promise.resolve(pasteResult(text)).catch(error);
   });
+  // The iOS Vietnamese/bilingual keyboard rewrites the whole word on each key (delete it, insert it again) and
+  // when a suggestion is tapped. Showing/hiding the list mid-rewrite (e.g. "chả " matches a food for one step)
+  // resets the keyboard, which then re-inserts the typed word instead of the tapped one. Wait until it settles.
   function composeInputEffects(id){
-    if(['compact-food','compact-exercise'].includes(id))renderNameSuggestions(id);if(id==='compact-food')syncUnits();
+    if(['compact-food','compact-exercise'].includes(id))scheduleNameEffects(id);
     if(id!=='photo-target'){ctx.preview=null;const preview=$('#quick-preview');if(preview?.firstChild)preview.innerHTML='';dialog.querySelector('[data-quick="save"]')?.remove();}
   }
   dialog.addEventListener('compositionend',e=>{if(readOnly()||ctx?.view!=='compose')return;syncComposeFields();schedulePersistCompose();composeInputEffects(e.target.id);});
