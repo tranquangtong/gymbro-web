@@ -106,22 +106,33 @@ export function installDialogViewport(win=window,doc=document){
   update();
 }
 // On-device keyboard event log (open the app with ?debug-input=1, turn off with ?debug-input=0).
-// Shows what iOS sends when a keyboard suggestion is tapped; drawn inside the open dialog so it stays on top.
+// Shows what iOS sends when a keyboard suggestion is tapped, plus any DOM/selection/viewport change the page
+// makes in between (those can make iOS drop a tapped suggestion). Rendering is debounced so the log itself
+// does not touch the DOM while you type.
 export function installInputDebug(win=window,doc=document){
   let on=false;
   try{const q=new URLSearchParams(win.location.search).get('debug-input');if(q!==null)win.localStorage.setItem('gymbro.debugInput',q==='1'?'1':'0');on=win.localStorage.getItem('gymbro.debugInput')==='1';}catch{}
   if(!on)return false;
-  const lines=[],panel=doc.createElement('pre');
+  const lines=[],panel=doc.createElement('pre'),MAX=22;let timer=0,muts=[];
   panel.setAttribute('aria-hidden','true');
-  panel.style.cssText='position:fixed;left:4px;right:4px;top:calc(env(safe-area-inset-top) + 4px);z-index:2147483647;margin:0;padding:6px;max-height:34vh;overflow:hidden;background:rgba(0,0,0,.85);color:#7f7;font:11px/1.35 ui-monospace,Menlo,monospace;white-space:pre-wrap;pointer-events:none;border-radius:8px';
-  const show=()=>{const host=doc.querySelector('dialog[open]')||doc.body;if(panel.parentNode!==host)host.appendChild(panel);panel.textContent=lines.join('\n');};
-  const log=(e)=>{
-    const t=e.target,v=typeof t?.value==='string'?JSON.stringify(t.value)+' ['+t.selectionStart+','+t.selectionEnd+']':'';
-    const extra=[e.inputType&&'it='+e.inputType,e.data!=null&&'data='+JSON.stringify(e.data),e.key&&'key='+JSON.stringify(e.key)+'/'+e.keyCode,e.isComposing&&'composing',e.dataTransfer&&'dt='+JSON.stringify(e.dataTransfer.getData?.('text/plain')),e.cancelable===false&&e.type==='beforeinput'&&'nocancel'].filter(Boolean).join(' ');
-    lines.push((performance.now()/1000).toFixed(2)+' '+e.type+' '+extra+' → '+v);if(lines.length>16)lines.shift();show();
-    if(e.type==='beforeinput')win.setTimeout(()=>{lines.push('   +0ms → '+(typeof t?.value==='string'?JSON.stringify(t.value):''));if(lines.length>16)lines.shift();show();},0);
+  panel.style.cssText='position:fixed;left:4px;right:4px;top:calc(env(safe-area-inset-top) + 4px);z-index:2147483647;margin:0;padding:6px;max-height:40vh;overflow:hidden;background:rgba(0,0,0,.88);color:#7f7;font:10px/1.3 ui-monospace,Menlo,monospace;white-space:pre-wrap;pointer-events:none;border-radius:8px';
+  const render=()=>{timer=0;const host=doc.querySelector('dialog[open]')||doc.body;if(panel.parentNode!==host)host.appendChild(panel);panel.textContent=lines.join('\n');};
+  const push=line=>{lines.push(line);while(lines.length>MAX)lines.shift();if(timer)win.clearTimeout(timer);timer=win.setTimeout(render,700);};
+  const ms=()=>Math.round(performance.now()%100000);
+  const desc=n=>!n?'?':n.nodeType===3?'#text<'+desc(n.parentNode)+'>':(n.tagName||'').toLowerCase()+(n.id?'#'+n.id:'')+(typeof n.className==='string'&&n.className?'.'+n.className.trim().split(/\s+/).slice(0,2).join('.'):'');
+  const flushMuts=()=>{if(!muts.length)return;const seen=new Map();for(const m of muts){const k=m.type[0]+':'+desc(m.target)+(m.attributeName?'@'+m.attributeName:'');seen.set(k,(seen.get(k)||0)+1);}muts=[];push('   MUT '+[...seen].slice(0,6).map(([k,n])=>k+(n>1?'×'+n:'')).join(' '));};
+  try{new win.MutationObserver(list=>{for(const m of list)if(m.target!==panel&&!panel.contains(m.target))muts.push(m);}).observe(doc.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});}catch{}
+  const short=v=>{const s=JSON.stringify(v);return s.length>34?'…'+s.slice(-32):s;};
+  const log=e=>{
+    flushMuts();const t=e.target,v=typeof t?.value==='string'?short(t.value)+' ['+t.selectionStart+','+t.selectionEnd+']':'';
+    const extra=[e.inputType&&e.inputType.replace('Content',''),e.data!=null&&'d='+JSON.stringify(e.data),e.key&&'k='+JSON.stringify(e.key)+'/'+e.keyCode,e.isComposing&&'comp',e.type==='beforeinput'&&e.defaultPrevented&&'PREVENTED'].filter(Boolean).join(' ');
+    push(ms()+' '+e.type.replace('before','b4')+' '+extra+' '+v);
   };
-  for(const type of ['keydown','keyup','beforeinput','input','compositionstart','compositionupdate','compositionend','focusin','focusout'])doc.addEventListener(type,log,true);
-  lines.push('input debug on · modal='+Boolean(doc.querySelector('dialog[open]:modal'))+' · '+win.navigator.userAgent.replace(/^.*?\(/,'('));show();
+  for(const type of ['keydown','beforeinput','input','compositionstart','compositionupdate','compositionend','focusin','focusout'])doc.addEventListener(type,log,true);
+  doc.addEventListener('selectionchange',()=>{const a=doc.activeElement;if(typeof a?.value==='string'){flushMuts();push(ms()+' sel ['+a.selectionStart+','+a.selectionEnd+']');}});
+  const vv=win.visualViewport;if(vv)for(const type of ['resize','scroll'])vv.addEventListener(type,()=>{flushMuts();push(ms()+' vv-'+type+' h='+Math.round(vv.height)+' top='+Math.round(vv.offsetTop));});
+  // Mutations that happen after the last event (e.g. in a rAF) still show up shortly after.
+  win.setInterval?.(flushMuts,250);
+  push('debug on · modal='+Boolean(doc.querySelector?.('dialog[open]:modal'))+' · '+String(win.navigator.userAgent).replace(/^.*?\(/,'('));render();
   return true;
 }
