@@ -26,6 +26,30 @@ export function focusLiftDelta(field,container,viewHeight,gap=12){
   if(field.bottom<=viewHeight*0.42)return 0;
   return Math.max(0,field.top-(container.top+gap));
 }
+// Replace the word that ends at the caret (iOS QuickType / Vietnamese candidate) with the tapped suggestion.
+export function replaceWordBeforeCaret(value,caret,text){
+  const end=Math.max(0,Math.min(caret??value.length,value.length));let start=end;
+  while(start>0&&!/\s/.test(value[start-1]))start--;
+  const next=value.slice(0,start)+text+value.slice(end);
+  return {value:next,caret:start+text.length};
+}
+const TEXT_FIELD='input:not([type]),input[type=text],input[type=search],textarea';
+// iOS Safari sometimes fires insertReplacementText for a tapped keyboard suggestion but leaves the field
+// unchanged (seen in modal sheets). If nothing changed by the next task, apply the replacement ourselves.
+export function installSuggestionFallback(win=window,doc=document){
+  doc.addEventListener('beforeinput',e=>{
+    if(e.inputType!=='insertReplacementText')return;
+    const field=e.target;if(!field?.matches?.(TEXT_FIELD)||field.readOnly||field.disabled)return;
+    const text=e.data??e.dataTransfer?.getData?.('text/plain');if(!text)return;
+    const before=field.value,caret=field.selectionEnd??before.length;
+    win.setTimeout(()=>{
+      if(field.value!==before||doc.activeElement!==field)return;
+      const next=replaceWordBeforeCaret(before,caret,text);if(next.value===before)return;
+      field.value=next.value;try{field.setSelectionRange(next.caret,next.caret);}catch{}
+      field.dispatchEvent(new win.Event('input',{bubbles:true}));
+    },0);
+  },true);
+}
 const EDITABLE='input:not([type=file]):not([type=hidden]):not([type=date]):not([type=checkbox]):not([type=radio]),textarea';
 function activeScrollContainer(field){
   if(!field?.matches?.(EDITABLE))return null;

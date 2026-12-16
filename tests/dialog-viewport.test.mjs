@@ -104,3 +104,20 @@ test('Typing does not scroll the sheet to chase the suggestion list, and composi
  listeners['view:resize']();queue.shift()();
  assert.ok(container.scrollTop>initial,'a real viewport change still reveals the suggestion');
 });
+test('A tapped iOS keyboard suggestion that Safari did not apply replaces the word before the caret',async()=>{
+ const {replaceWordBeforeCaret,installSuggestionFallback}=await import('../src/ui/dialog-viewport.js');
+ assert.deepEqual(replaceWordBeforeCaret('mieng',5,'miếng'),{value:'miếng',caret:5});
+ assert.deepEqual(replaceWordBeforeCaret('com ga',6,'gà'),{value:'com gà',caret:6});
+ assert.deepEqual(replaceWordBeforeCaret('banh mi thit',7,'mì'),{value:'banh mì thit',caret:7});
+ const listeners={},timers=[],inputs=[];
+ const field={value:'mieng',selectionEnd:5,matches:()=>true,setSelectionRange(a){this.caret=a;},dispatchEvent:e=>inputs.push(e.type)};
+ const doc={activeElement:field,addEventListener:(k,v)=>listeners[k]=v};
+ const win={setTimeout:f=>timers.push(f),Event:class{constructor(type){this.type=type;}}};
+ installSuggestionFallback(win,doc);
+ listeners.beforeinput({inputType:'insertText',data:'g',target:field});assert.equal(timers.length,0);
+ listeners.beforeinput({inputType:'insertReplacementText',data:'miếng',target:field});timers.shift()();
+ assert.equal(field.value,'miếng');assert.equal(field.caret,5);assert.deepEqual(inputs,['input']);
+ // Safari applied it itself: leave the field alone.
+ field.value='mieng';listeners.beforeinput({inputType:'insertReplacementText',data:'miếng',target:field});field.value='miếng';timers.shift()();
+ assert.deepEqual(inputs,['input']);
+});
