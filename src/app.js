@@ -20,7 +20,7 @@ import {readSnapshot,writeSnapshot,clearSnapshot} from './data/snapshot.js';
 import {rememberAccount,listAccounts,forgetAccount} from './data/accounts.js';
 import {renderAccountMenu,renderRememberedAccountsCard} from './ui/account-menu.js';
 import {canViewCoachPlan,renderCoachPlanPage} from './ui/coach-plan.js';
-import {autoDayType,coachDayGroups,coachDays,repeatCoachWorkouts} from './ui/coach-days.js';
+import {coachDayGroups,coachDays,repeatCoachWorkouts} from './ui/coach-days.js';
 import {createBootTiming} from './ui/boot-timing.js';
 import {inAppBrowser,platformOf,externalOpenUrl} from './ui/inapp.js';
 const boot=createBootTiming();
@@ -755,7 +755,7 @@ function coachPlanPage(){return renderCoachPlanPage({plan:state.coachPlan||{},es
 function ensureCoachPlan(){
   const repo=state.repo;
   if(!repo)return;
-  if(!state.coachPlan||state.coachPlan.uid!==repo.uid)state.coachPlan={uid:repo.uid,status:'idle',items:[],drafts:{},message:'',error:'',saving:'',selectedDate:'',addDate:'',selectedType:'',editingType:''};
+  if(!state.coachPlan||state.coachPlan.uid!==repo.uid)state.coachPlan={uid:repo.uid,status:'idle',items:[],drafts:{},message:'',error:'',saving:'',selectedDate:'',addDate:'',editingType:''};
   if(state.coachPlan.status==='idle')void loadCoachPlan();
 }
 async function loadCoachPlan(){
@@ -777,8 +777,8 @@ function selectCoachPlanTab(date,{focusTab=false,scroll=true}={}){
   const plan=state.coachPlan;
   if(!plan)return;
   plan.selectedDate=date;plan.message='';plan.error='';
-  const tablist=document.querySelector('.coach-plan-tablist');
-  if(!tablist){render();return;}
+  const tabs=[...document.querySelectorAll('.coach-plan-tab')];
+  if(!tabs.some(t=>t.dataset.date===date)){render();return;}
   const st=document.querySelector('.coach-plan-status');
   if(st){
     st.textContent='';
@@ -805,7 +805,6 @@ async function saveCoachPlanEntry({date,notes,dayType},addOnly=false){
     else if(dayType!==undefined){
       // Follow the edited session into its new group; the note draft stays untouched.
       plan.editingType='';plan.selectedDate=date;
-      plan.selectedType=dayType.replace(/\s+/g,' ').trim()||autoDayType(existing?.workouts);
     }else delete plan.drafts[date];
     plan.saving='';plan.message=addOnly?(res?.added===false?'Ngày này đã có trong giáo án.':'Đã thêm buổi '+dateLabel(date)+'.'):dayType!==undefined?'Đã đổi loại ngày.':'Đã lưu ghi chú '+dateLabel(date)+'.';
     plan.status='idle';
@@ -820,7 +819,7 @@ function selectCoachPlanType(type){
   if(!plan)return;
   const wanted=String(type||'').toLocaleLowerCase('vi'),group=coachDayGroups(coachDays(plan.items)).find(g=>g.type.toLocaleLowerCase('vi')===wanted);
   if(!group)return;
-  plan.selectedType=group.type;plan.selectedDate=group.days[0].date;plan.editingType='';plan.message='';plan.error='';
+  plan.selectedDate=group.days[0].date;plan.editingType='';plan.message='';plan.error='';
   render();
 }
 function toggleCoachPlanTypeEditor(date){
