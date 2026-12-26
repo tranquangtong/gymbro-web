@@ -1897,6 +1897,8 @@ body:has(dialog[open]) .notes-fab-btn{opacity:0;visibility:hidden;pointer-events
 .coach-plan-note-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--gym)}
 .coach-plan-panels{display:grid;min-inline-size:0;min-width:0}
 .coach-plan-panel{grid-area:1 / 1;min-inline-size:0}
+/* hidden="until-found" panels keep a stretched box on top of the open one; never let them take clicks. */
+.coach-plan-panel[hidden]{pointer-events:none}
 .coach-plan-entry{margin:0}
 .coach-plan-entry-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:16px}
 .coach-plan-entry-head h2{margin:0;font:700 32px/1.15 var(--font-display)}

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {canViewCoachPlan,dayLabel,formatCoachSet,renderCoachPlanPage} from '../src/ui/coach-plan.js';
 import {renderAccountMenu} from '../src/ui/account-menu.js';
 
@@ -160,6 +161,11 @@ test('note form, dirty marker, escaping and neutral save button',()=>{
   const xss=render({status:'ready',items:[{date:'2026-12-05',notes:'',workouts:[{exercise:'<img src=x>'}]}]});
   assert.match(xss,/&lt;img src=x&gt;/);
   assert.doesNotMatch(xss,/<img src=x>/);
+});
+
+test('hidden stacked panels never block clicks on the open session',()=>{
+  const css=readFileSync(new URL('../assets/style.css',import.meta.url),'utf8');
+  assert.match(css,/\.coach-plan-panel\[hidden\]\{pointer-events:none\}/);
 });
 
 test('loading, error, retry and empty states',()=>{
