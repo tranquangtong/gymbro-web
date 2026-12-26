@@ -252,7 +252,7 @@ test('coach plan adds dates with empty notes and groups live workout rows and se
     assert.equal((await call(e, 'POST', '/v1/records', { tok: writer, body })).status, 200);
   };
   const initialDates = ['2026-12-05', '2026-12-03', '2026-11-30'];
-  assert.deepEqual(await load(), initialDates.map(date => ({ date, notes: '', workouts: [] })));
+  assert.deepEqual(await load(), initialDates.map(date => ({ date, notes: '', day_type: '', workouts: [] })));
   const first = workout('a', initialDates[0]);
   const second = workout('b', initialDates[0]);
   const newDay = workout('c', '2026-12-06');
@@ -266,7 +266,7 @@ test('coach plan adds dates with empty notes and groups live workout rows and se
   assert.deepEqual(others.map(session => session.date), initialDates.slice(1));
 
   assert.deepEqual((await save({ date: newDay.date, notes: '' })).body, { ok: true });
-  assert.deepEqual((await load())[0], { date: newDay.date, notes: '', workouts: [{ ...newDay, _revision: newDay.updated_at }] });
+  assert.deepEqual((await load())[0], { date: newDay.date, notes: '', day_type: '', workouts: [{ ...newDay, _revision: newDay.updated_at }] });
   const note = '  Giữ nhịp tập.\nTăng tạ.  ';
   assert.deepEqual((await save({ date: newDay.date, notes: note })).body, { ok: true });
   // A stale UI re-adding an existing date must not erase its saved note.
@@ -274,7 +274,7 @@ test('coach plan adds dates with empty notes and groups live workout rows and se
   assert.equal((await load())[0].notes, note);
   assert.equal((await save({ date: newDay.date, add_only: 'yes' })).status, 400);
   assert.deepEqual((await save({ date: '2026-12-08', add_only: true })).body, { ok: true, added: true });
-  assert.deepEqual((await load())[0], { date: '2026-12-08', notes: '', workouts: [] });
+  assert.deepEqual((await load())[0], { date: '2026-12-08', notes: '', day_type: '', workouts: [] });
   assert.deepEqual((await save({ date: '2026-12-08', notes: 'Ghi chú mới' })).body, { ok: true });
   assert.equal((await load())[0].notes, 'Ghi chú mới');
   await write([{ ...newDay, sets_json: '[{"weight_kg":35,"reps":8},{"weight_kg":30,"reps":10}]' }, { ...first, deleted: true }, { ...second, date: initialDates[1] }]);
@@ -285,6 +285,35 @@ test('coach plan adds dates with empty notes and groups live workout rows and se
   assert.deepEqual(JSON.parse(added.workouts[0].sets_json), [{ weight_kg: 35, reps: 8 }, { weight_kg: 30, reps: 10 }]);
   assert.deepEqual(original.workouts, []);
   assert.deepEqual(moved.workouts.map(row => row.id), [second.id]);
+});
+
+test('coach plan day type saves apart from notes, is validated and stays private', async () => {
+  const e = env(), tok = await token({ email: ADMIN }), path = '/v1/coach-plan';
+  const save = body => call(e, 'POST', path, { tok, body });
+  const session = async (date, reader = tok) => (await call(e, 'GET', path, { tok: reader })).body.sessions.find(s => s.date === date);
+  const date = '2026-12-09';
+
+  assert.deepEqual((await save({ date, day_type: '  Vai \n  tay ' })).body, { ok: true });
+  assert.deepEqual(await session(date), { date, notes: '', day_type: 'Vai tay', workouts: [] });
+  await save({ date, notes: 'Giữ lưng thẳng' });
+  assert.equal((await session(date)).day_type, 'Vai tay');
+  await save({ date, day_type: 'Chân' });
+  assert.equal((await session(date)).notes, 'Giữ lưng thẳng');
+  await save({ date, add_only: true });
+  assert.equal((await session(date)).day_type, 'Chân');
+  await save({ date, notes: 'Mới', day_type: 'x'.repeat(40) });
+  assert.deepEqual(await session(date), { date, notes: 'Mới', day_type: 'x'.repeat(40), workouts: [] });
+
+  for (const body of [{ date }, { date, day_type: 'x'.repeat(41) }, { date, day_type: 5 }, { date, day_type: null }, { date, notes: 'hỏng', day_type: ['Vai'] }]) {
+    const result = await save(body);
+    assert.equal(result.status, 400);
+    assert.ok(result.body.error);
+  }
+  assert.equal((await session(date)).notes, 'Mới');
+  const other = await token({ sub: 'another-uid', email: ADMIN });
+  assert.equal(await session(date, other), undefined);
+  await save({ date, day_type: '' });
+  assert.deepEqual(await session(date), { date, notes: 'Mới', day_type: '', workouts: [] });
 });
 
 test('self role selection registers the caller and validates the role', async () => {

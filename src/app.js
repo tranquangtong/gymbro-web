@@ -20,6 +20,7 @@ import {readSnapshot,writeSnapshot,clearSnapshot} from './data/snapshot.js';
 import {rememberAccount,listAccounts,forgetAccount} from './data/accounts.js';
 import {renderAccountMenu,renderRememberedAccountsCard} from './ui/account-menu.js';
 import {canViewCoachPlan,renderCoachPlanPage} from './ui/coach-plan.js';
+import {autoDayType,coachDayGroups,coachDays,repeatCoachWorkouts} from './ui/coach-days.js';
 import {createBootTiming} from './ui/boot-timing.js';
 import {inAppBrowser,platformOf,externalOpenUrl} from './ui/inapp.js';
 const boot=createBootTiming();
@@ -754,7 +755,7 @@ function coachPlanPage(){return renderCoachPlanPage({plan:state.coachPlan||{},es
 function ensureCoachPlan(){
   const repo=state.repo;
   if(!repo)return;
-  if(!state.coachPlan||state.coachPlan.uid!==repo.uid)state.coachPlan={uid:repo.uid,status:'idle',items:[],drafts:{},message:'',error:'',saving:'',selectedDate:'',addDate:''};
+  if(!state.coachPlan||state.coachPlan.uid!==repo.uid)state.coachPlan={uid:repo.uid,status:'idle',items:[],drafts:{},message:'',error:'',saving:'',selectedDate:'',addDate:'',selectedType:'',editingType:''};
   if(state.coachPlan.status==='idle')void loadCoachPlan();
 }
 async function loadCoachPlan(){
@@ -790,7 +791,7 @@ function selectCoachPlanTab(date,{focusTab=false,scroll=true}={}){
   if(focusTab)target?.focus();
   if(scroll)target?.scrollIntoView({block:'nearest',inline:'nearest'});
 }
-async function saveCoachPlanEntry({date,notes},addOnly=false){
+async function saveCoachPlanEntry({date,notes,dayType},addOnly=false){
   const repo=state.repo,plan=state.coachPlan;
   if(state.busy||!plan||!coachPlanAllowed()||plan.saving||!writable())return;
   if(!isValidLogDate(date)){plan.error='Chọn ngày hợp lệ.';plan.message='';render();return;}
@@ -798,16 +799,57 @@ async function saveCoachPlanEntry({date,notes},addOnly=false){
   if(addOnly&&existing){plan.selectedDate=date;plan.error='';plan.message='Ngày này đã có trong giáo án.';render();return;}
   plan.saving=addOnly?'__add__':date;plan.error='';plan.message='';render();
   try{
-    const res=await repo.saveCoachPlan(addOnly?{date,addOnly:true}:{date,notes});
+    const res=await repo.saveCoachPlan(addOnly?{date,addOnly:true}:dayType!==undefined?{date,dayType}:{date,notes});
     if(state.repo!==repo||state.coachPlan!==plan)return;
-    if(addOnly)plan.selectedDate=date;else delete plan.drafts[date];
-    plan.saving='';plan.message=addOnly?(res?.added===false?'Ngày này đã có trong giáo án.':'Đã thêm buổi '+dateLabel(date)+'.'):'Đã lưu ghi chú '+dateLabel(date)+'.';
+    if(addOnly)plan.selectedDate=date;
+    else if(dayType!==undefined){
+      // Follow the edited session into its new group; the note draft stays untouched.
+      plan.editingType='';plan.selectedDate=date;
+      plan.selectedType=dayType.replace(/\s+/g,' ').trim()||autoDayType(existing?.workouts);
+    }else delete plan.drafts[date];
+    plan.saving='';plan.message=addOnly?(res?.added===false?'Ngày này đã có trong giáo án.':'Đã thêm buổi '+dateLabel(date)+'.'):dayType!==undefined?'Đã đổi loại ngày.':'Đã lưu ghi chú '+dateLabel(date)+'.';
     plan.status='idle';
   }catch(e){
     if(state.repo!==repo||state.coachPlan!==plan)return;
     plan.saving='';plan.error=firebaseError(e)||'Không lưu được. Thử lại.';
   }
   render();
+}
+function selectCoachPlanType(type){
+  const plan=state.coachPlan;
+  if(!plan)return;
+  const wanted=String(type||'').toLocaleLowerCase('vi'),group=coachDayGroups(coachDays(plan.items)).find(g=>g.type.toLocaleLowerCase('vi')===wanted);
+  if(!group)return;
+  plan.selectedType=group.type;plan.selectedDate=group.days[0].date;plan.editingType='';plan.message='';plan.error='';
+  render();
+}
+function toggleCoachPlanTypeEditor(date){
+  const plan=state.coachPlan;
+  if(!plan||!coachPlanAllowed()||!isValidLogDate(date))return;
+  plan.editingType=plan.editingType===date?'':date;plan.message='';plan.error='';
+  render();
+  if(plan.editingType)document.querySelector('.coach-plan-type-form input[name="day_type"]')?.focus();
+}
+function repeatCoachSession(date){
+  const repo=state.repo,plan=state.coachPlan;
+  if(!plan||!coachPlanAllowed()||!isValidLogDate(date)||!writable())return;
+  const target=today(),restError='Ngày này đang được đánh dấu nghỉ. Hãy xóa mục ngày nghỉ trước khi ghi bài tập.';
+  const copies=repeatCoachWorkouts(plan.items.find(i=>i.date===date)?.workouts,{date:target,uid});
+  if(!copies.length)return toast('Buổi này chưa có bài tập để chép.',true);
+  const existing=filtered('WebWorkouts',target);
+  if(existing.some(r=>r.kind==='rest'))return toast(restError,true);
+  return ask('Tập lại buổi này hôm nay?',`Chép ${copies.length} bài từ ${dateLabel(date)} sang hôm nay (${dateLabel(target)}).${existing.length?` Hôm nay đã có ${existing.length} bài.`:''}`,'Chép sang hôm nay',async()=>{
+    if(state.repo!==repo||!writable())return;
+    const fresh=await repo.load();
+    if(state.repo!==repo)return;
+    if(active(fresh.WebWorkouts).some(r=>r.date===target&&r.kind==='rest'))throw Error(restError);
+    const weight=workoutWeight(fresh.WebProfile,target);
+    await repo.saveMany('WebWorkouts',weight?estimateWorkoutBatch(copies,{weight,exercises:fresh.ExerciseLibrary||[]}):copies);
+    if(state.repo!==repo)return;
+    await load();
+    if(state.repo!==repo)return;
+    state.date=target;location.hash='gym';toast('Đã chép buổi tập sang hôm nay.');
+  });
 }
 async function loadAdminUsers(){
   const repo=state.repo;
@@ -1226,7 +1268,7 @@ async function ensureRange(from){const repo=state.repo;if(!repo?.ensureRange)ret
 function ensureDashboardRange(){const chartEnd=chartEndDate(state.dashboardDate||today());return ensureRange(shiftDate(chartEnd,1-DASHBOARD_DAYS));}
 async function exportData(){if(state.repo?.loadAll){const repo=state.repo,all=await repo.loadAll();if(state.repo===repo)state.data=all;}const data=Object.fromEntries(Object.keys(SCHEMAS).map(t=>[t,state.data[t].map(r=>cleanRecord(t,r))]));data.Archive=(state.data.Archive||[]).map(r=>cleanRecord('Archive',r));const blob=new Blob([JSON.stringify({app:'GymBro Web',version:2,mode:state.mode,exported_at:new Date().toISOString(),timezone:'Asia/Ho_Chi_Minh',data},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='gymbro-'+state.mode+'-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 
-const READ_ONLY_SAFE_ACTIONS=new Set(['coach-plan-select','coach-plan-retry','coach-plan-edit-workout','account-coach-plan','retry-connect','firebase-login','firebase-login-anyway','copy-link','disconnect','close-editor','cancel-confirm','chart-day','week-prev','week-next','week-today','cal-prev','cal-next','cal-today','cal-day','cal-log','account-view','account-settings','account-admin','account-refresh','account-switch','account-add','account-forget','dashboard-shift','dashboard-today','dashboard-pick-date','day-prev','day-next','day-today','view-workout-day','export','trainer-clients-toggle','trainer-clients-close','trainer-refresh-clients','trainer-open-client','exit-client-view','note-open','note-edit','note-delete','note-cancel','notes-fab-toggle','notes-fab-close','notes-fab-jump','onboard-select-role','onboard-back-role','onboard-skip-profile','onboard-demo-step','onboard-demo-toggle','onboard-demo-replay']);
+const READ_ONLY_SAFE_ACTIONS=new Set(['coach-plan-type','coach-plan-select','coach-plan-retry','coach-plan-edit-workout','account-coach-plan','retry-connect','firebase-login','firebase-login-anyway','copy-link','disconnect','close-editor','cancel-confirm','chart-day','week-prev','week-next','week-today','cal-prev','cal-next','cal-today','cal-day','cal-log','account-view','account-settings','account-admin','account-refresh','account-switch','account-add','account-forget','dashboard-shift','dashboard-today','dashboard-pick-date','day-prev','day-next','day-today','view-workout-day','export','trainer-clients-toggle','trainer-clients-close','trainer-refresh-clients','trainer-open-client','exit-client-view','note-open','note-edit','note-delete','note-cancel','notes-fab-toggle','notes-fab-close','notes-fab-jump','onboard-select-role','onboard-back-role','onboard-skip-profile','onboard-demo-step','onboard-demo-toggle','onboard-demo-replay']);
 async function action(el,e){const a=el.dataset.action;if(el.closest('.account-menu')&&!['account-switch','account-add','account-forget'].includes(a))state.accountOpen=false;if(state.busy&&!['cancel-confirm','notes-fab-close'].includes(a))return;if(['local','demo'].includes(a))throw Error('Cần đăng nhập Firebase để sử dụng.');if(!READ_ONLY_SAFE_ACTIONS.has(a)){if(!writable({profile:['new-profile','estimate-energy','admin-refresh','admin-owner','onboard-confirm-role','settings-switch-role'].includes(a)||el.closest('#entry-form')&&editorContext?.table==='WebProfile'}))return;}
   if(a==='onboard-select-role'){
     state.onboardingRole=el.dataset.role==='trainer'?'trainer':'client';
@@ -1332,6 +1374,10 @@ async function action(el,e){const a=el.dataset.action;if(el.closest('.account-me
   if(a==='account-admin'){closeAccount();location.hash='admin';return;}
   if(a==='account-coach-plan'){closeAccount();if(state.coachPlan?.status==='ready')state.coachPlan.status='idle';if(location.hash==='#coach-plan')render();else location.hash='coach-plan';return;}
   if(a==='coach-plan-select'){if(state.coachPlan&&isValidLogDate(el.dataset.date))selectCoachPlanTab(el.dataset.date,{focusTab:false,scroll:true});return;}
+  if(a==='coach-plan-type'){selectCoachPlanType(el.dataset.type);return;}
+  if(a==='coach-plan-type-edit'){toggleCoachPlanTypeEditor(el.dataset.date);return;}
+  if(a==='coach-plan-type-auto'){void saveCoachPlanEntry({date:el.dataset.date,dayType:''});return;}
+  if(a==='coach-plan-repeat')return repeatCoachSession(el.dataset.date);
   if(a==='coach-plan-retry'){if(state.coachPlan)state.coachPlan.status='idle';render();return;}
   if(a==='coach-plan-edit-workout'){if(!coachPlanAllowed()||!isValidLogDate(el.dataset.date))return;state.date=el.dataset.date;location.hash='gym';ensureRange(state.date);return;}
   if(a==='account-refresh'){closeAccount();return refreshData();}
@@ -1437,7 +1483,7 @@ async function action(el,e){const a=el.dataset.action;if(el.closest('.account-me
   }
   if(a==='disconnect')return switchAccount({signOut:true});
   if(a==='repeat'){
-    if(!writable())return;const rows=active(state.data.WebWorkouts).filter(r=>r.kind!=='rest'&&r.date<state.date);const last=rows.map(r=>r.date).sort().at(-1);if(!last)return toast('Chưa có buổi tập trước ngày đang chọn để lặp lại.',true);const list=rows.filter(r=>r.date===last);const plans=list.map(r=>({...r,id:uid(),date:state.date,created_at:new Date().toISOString(),updated_at:new Date().toISOString(),deleted:false,kcal_burned_est:'',kcal_estimation_notes:'',_row:undefined,_revision:undefined,_originalUpdatedAt:undefined}));
+    if(!writable())return;const rows=active(state.data.WebWorkouts).filter(r=>r.kind!=='rest'&&r.date<state.date);const last=rows.map(r=>r.date).sort().at(-1);if(!last)return toast('Chưa có buổi tập trước ngày đang chọn để lặp lại.',true);const list=rows.filter(r=>r.date===last);const plans=repeatCoachWorkouts(list,{date:state.date,uid});
     return ask('Lặp buổi tập gần nhất?',`Sao chép ${list.length} bài từ ${dateLabel(last)} sang ${dateLabel(state.date)} với số kg và reps cũ. Dùng khi bạn đã hoàn thành buổi tập; có thể sửa từng bài sau đó.`, 'Ghi lại buổi tập',async()=>{const fresh=await state.repo.load();if(active(fresh.WebWorkouts).some(r=>r.date===state.date&&r.kind==='rest'))throw Error('Ngày đang chọn được đánh dấu nghỉ. Hãy sửa mục ngày nghỉ trước.');const w=workoutWeight(fresh.WebProfile,state.date),toSave=w?estimateWorkoutBatch(plans,{weight:w,exercises:fresh.ExerciseLibrary||[]}):plans;for(const r of toSave)await state.repo.save('WebWorkouts',r);await load();render();toast('Đã sao chép buổi tập.');});
   }
   if(a==='upload-local'){
@@ -1533,7 +1579,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){const m=document.qu
 document.addEventListener('keydown',e=>{const tab=e.target.closest?.('.coach-plan-tab');if(!tab||route()!=='coach-plan'||!state.coachPlan)return;const tabs=[...document.querySelectorAll('.coach-plan-tab')],i=tabs.indexOf(tab);if(i<0)return;let n=-1;if(e.key==='ArrowDown'||e.key==='ArrowRight')n=(i+1)%tabs.length;else if(e.key==='ArrowUp'||e.key==='ArrowLeft')n=(i-1+tabs.length)%tabs.length;else if(e.key==='Home')n=0;else if(e.key==='End')n=tabs.length-1;if(n<0)return;e.preventDefault();const date=tabs[n].dataset.date;selectCoachPlanTab(date,{focusTab:true,scroll:true});});
 document.addEventListener('beforematch',e=>{if(route()!=='coach-plan')return;const panel=e.target.closest?.('.coach-plan-panel[data-date]');if(panel&&state.coachPlan&&panel.dataset.date!==state.coachPlan.selectedDate){selectCoachPlanTab(panel.dataset.date,{focusTab:false,scroll:false});}});
 document.addEventListener('input',e=>{const t=e.target;if(t.id==='coach-plan-date'&&state.coachPlan)state.coachPlan.addDate=t.value;if(t.closest?.('.coach-plan-note-form')&&state.coachPlan&&t.name==='notes')state.coachPlan.drafts[t.closest('form').dataset.date]=t.value;});
-document.addEventListener('submit',e=>{if(e.target.id==='coach-plan-add-form'){e.preventDefault();void saveCoachPlanEntry({date:e.target.elements.date.value},true);return;}if(e.target.classList?.contains('coach-plan-note-form')){e.preventDefault();void saveCoachPlanEntry({date:e.target.dataset.date,notes:e.target.elements.notes.value.trim()});return;}if(e.target.id==='entry-form')submitEntry(e);if(e.target.id==='note-form')submitNote(e);if(e.target.id==='notes-fab-form')submitNotesFab(e);});
+document.addEventListener('submit',e=>{if(e.target.id==='coach-plan-add-form'){e.preventDefault();void saveCoachPlanEntry({date:e.target.elements.date.value},true);return;}if(e.target.classList?.contains('coach-plan-note-form')){e.preventDefault();void saveCoachPlanEntry({date:e.target.dataset.date,notes:e.target.elements.notes.value.trim()});return;}if(e.target.classList?.contains('coach-plan-type-form')){e.preventDefault();void saveCoachPlanEntry({date:e.target.dataset.date,dayType:e.target.elements.day_type.value});return;}if(e.target.id==='entry-form')submitEntry(e);if(e.target.id==='note-form')submitNote(e);if(e.target.id==='notes-fab-form')submitNotesFab(e);});
 async function handleAdminChange(t){
   const repo=state.repo;
   if(state.busy||!state.connected||!isAdmin(repo?.s.auth.currentUser))return;
