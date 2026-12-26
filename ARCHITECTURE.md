@@ -1,4 +1,4 @@
-<!-- architecture: 5b51a352e1819244208dabfa5055d19a2eba446f -->
+<!-- architecture: 36d83f376bc1b093d624fe1b8d38a0134ef3d85d -->
 # GymBro Web Architecture
 
 GymBro is a zero-build static ES-module PWA for daily nutrition, workout, and body-progress logging, backed by a Cloudflare Worker API + D1 database and Firebase Authentication.
@@ -70,7 +70,7 @@ Both the browser app (`src/app.js`) and the Worker (`worker/src/index.js`, `work
 ## 4. Processes and ports
 
 - **Local web server**: `npm run dev` serves the repo root on `http://127.0.0.1:4173` via `python3 -m http.server 4173 --bind 127.0.0.1` (`package.json`).
-- **Frontend hosting**: Deployed as Cloudflare Workers Static Assets (`web/wrangler.jsonc`) to `gymbro-web` (from `main`) and `gymbro-web-next` (from `next`) via `.github/workflows/deploy-web.yml`.
+- **Frontend hosting**: Deployed as Cloudflare Workers Static Assets (`web/wrangler.jsonc`) to `gymbro-web` (from `main`) and `gymbro-web-next` (from `next`) via `.github/workflows/deploy-web.yml`. GitHub Pages also serves the app from the repo root at `https://tranquangtong.github.io/gymbro-web/` until the switch-over steps in `docs/cloudflare.md` are done.
 - **API Worker**: Deployed to `https://gymbro-api.tongquangtran.workers.dev` (`worker/wrangler.toml`) via `.github/workflows/deploy-worker.yml`.
 - **Scheduled job**: Worker cron `17 3 * * *` (03:17 UTC daily) runs `scheduled()` in `worker/src/index.js` to purge expired meal photos and records soft-deleted more than 60 days ago.
 
