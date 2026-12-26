@@ -1,4 +1,4 @@
-<!-- architecture: 36d83f376bc1b093d624fe1b8d38a0134ef3d85d -->
+<!-- architecture: 9bed13a8b9f9e81d2662b8024cd0ed079aaf0ba1 -->
 # GymBro Web Architecture
 
 GymBro is a zero-build static ES-module PWA for daily nutrition, workout, and body-progress logging, backed by a Cloudflare Worker API + D1 database and Firebase Authentication.
@@ -42,7 +42,7 @@ Both the browser app (`src/app.js`) and the Worker (`worker/src/index.js`, `work
 | Worker HTTP routes, CORS, Groq proxy, and daily cron | `worker/src/index.js` |
 | Firebase ID token verification on the Worker | `worker/src/auth.js` |
 | D1 queries, role/assignment checks, and record persistence | `worker/src/store.js` |
-| D1 database schema evolution | `worker/migrations/0001_init.sql` through `0006_coach_plan_sessions.sql` |
+| D1 database schema evolution | `worker/migrations/0001_init.sql` through `0007_coach_plan_day_type.sql` |
 
 ## 3. Repository layout
 
@@ -56,7 +56,7 @@ Both the browser app (`src/app.js`) and the Worker (`worker/src/index.js`, `work
 | `src/config/` | Runtime backend selection (`backend-config.js`) and Firebase project config (`firebase-config.js`). |
 | `src/core/` | Environment-agnostic domain logic shared by browser and Worker: schemas/validation (`core.js`), migration/cleaning (`migration.js`), meal/photo helpers (`media.js`, `photo-retention.js`), quick-entry parsing (`quick.js`), reconciliation (`reconcile.js`), walking (`walking.js`), and workout kcal estimation (`workout-kcal.js`). |
 | `src/data/` | Storage, auth, and sync layer: `backend.js`, `cloudflare.js`, `firebase.js`, `sync.js`, `access.js`, `accounts.js`, `snapshot.js`, `local-extras.js`, `migrate-cloudflare.js`, `resume-retry.js`, `idle.js`, `timeout.js`, `errors.js`. |
-| `src/ui/` | View renderers and browser helpers: `dashboard.js`, `calendar.js`, `quick-ui.js`, `roles-ui.js`, `notes-fab.js`, `coach-plan.js`, `onboarding.js`, `account-menu.js`, `exercise-library.js`, `firebase-ui.js`, `update-check.js`, `dialog-viewport.js`, `inapp.js`, `boot-timing.js`, `lazy.js`. |
+| `src/ui/` | View renderers and browser helpers: `dashboard.js`, `calendar.js`, `quick-ui.js`, `roles-ui.js`, `notes-fab.js`, `coach-plan.js`, `coach-days.js`, `onboarding.js`, `account-menu.js`, `exercise-library.js`, `firebase-ui.js`, `update-check.js`, `dialog-viewport.js`, `inapp.js`, `boot-timing.js`, `lazy.js`. |
 | `worker/src/` | Cloudflare Worker API (`index.js`), Firebase JWT verifier (`auth.js`), and D1 data access layer (`store.js`). |
 | `worker/migrations/` | Sequential SQL migrations for the `gymbro` D1 database. |
 | `worker/wrangler.toml` | Worker config, env vars (`FIREBASE_PROJECT_ID`, `GROQ_MODEL`, `ADMIN_EMAIL`, `ALLOWED_ORIGINS`), D1 binding (`DB`), and daily cron (`17 3 * * *`). |

@@ -12,6 +12,7 @@ export const KINDS = [...DATED_KINDS, 'FoodLibrary', 'ExerciseLibrary'];
 export const MAX_PAGE = 1000;
 export const MAX_WRITE = 100;
 const MAX_RECORD = 64 * 1024;
+const MAX_DAY_TYPE = 40;
 const INITIAL_COACH_PLAN_DATES = ['2026-11-30', '2026-12-03', '2026-12-05'];
 
 export class StoreError extends Error {
@@ -42,7 +43,7 @@ const isDeleted = r => r.deleted === true || String(r.deleted).toLowerCase() ===
 const parse = row => ({ ...JSON.parse(row.body), id: row.id, _revision: row.updated_at });
 
 export async function listCoachPlan(db, owner) {
-  const notes = db.prepare('SELECT date, notes FROM coach_plan_sessions WHERE owner_uid = ?1').bind(owner);
+  const notes = db.prepare('SELECT date, notes, day_type FROM coach_plan_sessions WHERE owner_uid = ?1').bind(owner);
   const workouts = db.prepare(`SELECT id, date, updated_at, body FROM records
     WHERE owner_uid = ?1 AND kind = 'WebWorkouts' AND deleted = 0
       AND json_extract(body, '$.kind') IS NOT 'rest'
@@ -52,14 +53,14 @@ export async function listCoachPlan(db, owner) {
       )
     ORDER BY date, id`).bind(owner, JSON.stringify(INITIAL_COACH_PLAN_DATES));
   const [{ results: saved }, { results: rows }] = await db.batch([notes, workouts]);
-  const sessions = new Map(INITIAL_COACH_PLAN_DATES.map(date => [date, { date, notes: '', workouts: [] }]));
-  for (const { date, notes } of saved) sessions.set(date, { date, notes, workouts: [] });
+  const sessions = new Map(INITIAL_COACH_PLAN_DATES.map(date => [date, { date, notes: '', day_type: '', workouts: [] }]));
+  for (const { date, notes, day_type } of saved) sessions.set(date, { date, notes, day_type, workouts: [] });
   for (const row of rows) sessions.get(row.date).workouts.push(parse(row));
   return [...sessions.values()].sort((a, b) => b.date.localeCompare(a.date));
 }
 
 export async function saveCoachPlan(db, owner, input) {
-  const { date, notes, add_only: addOnly } = input ?? {};
+  const { date, notes, day_type: dayType, add_only: addOnly } = input ?? {};
   if (!isValidLogDate(date)) throw new StoreError('Ngày ghi nhận không hợp lệ.');
   if (addOnly !== undefined && addOnly !== true) throw new StoreError('Yêu cầu thêm buổi không hợp lệ.');
   // Add-only never touches an existing note: one atomic insert-if-absent.
@@ -68,9 +69,18 @@ export async function saveCoachPlan(db, owner, input) {
       ON CONFLICT (owner_uid, date) DO NOTHING`).bind(owner, date).run();
     return { added: (meta?.changes ?? 0) > 0 };
   }
-  if (typeof notes !== 'string') throw new StoreError('Ghi chú phải là văn bản.');
-  await db.prepare(`INSERT INTO coach_plan_sessions (owner_uid, date, notes) VALUES (?1, ?2, ?3)
-    ON CONFLICT (owner_uid, date) DO UPDATE SET notes = excluded.notes`).bind(owner, date, notes).run();
+  if (notes === undefined && dayType === undefined) throw new StoreError('Cần có ghi chú hoặc loại ngày.');
+  if (notes !== undefined && typeof notes !== 'string') throw new StoreError('Ghi chú phải là văn bản.');
+  let type = null;
+  if (dayType !== undefined) {
+    if (typeof dayType !== 'string') throw new StoreError('Loại ngày phải là văn bản.');
+    type = dayType.normalize('NFC').replace(/\s+/g, ' ').trim();
+    if ([...type].length > MAX_DAY_TYPE) throw new StoreError(`Loại ngày tối đa ${MAX_DAY_TYPE} ký tự.`);
+  }
+  // A null parameter means "field not sent": keep the stored value.
+  await db.prepare(`INSERT INTO coach_plan_sessions (owner_uid, date, notes, day_type) VALUES (?1, ?2, COALESCE(?3, ''), COALESCE(?4, ''))
+    ON CONFLICT (owner_uid, date) DO UPDATE SET notes = COALESCE(?3, notes), day_type = COALESCE(?4, day_type)`)
+    .bind(owner, date, notes ?? null, type).run();
   return {};
 }
 
