@@ -90,3 +90,15 @@ test('iOS Safari edge cases: negative offsetTop clamps to 0, tall textarea stays
  listeners['view:resize']();queue.shift()();
  assert.deepEqual(scrolled,[[0,0]],'closing keyboard resets stuck iOS window scroll');
 });
+test('Losing focus keeps the reading position when the document scrolls, and resets it only on the locked phone layout',()=>{
+ const run=overflowY=>{
+  const listeners={},scrolled=[];
+  const doc={activeElement:null,documentElement:{style:{setProperty(){}},classList:{toggle(){},add(){},remove(){}}},addEventListener:(k,v)=>{(listeners[k]??=[]).push(v);}};
+  const win={innerHeight:800,scrollY:600,scrollTo:(x,y)=>scrolled.push([x,y]),getComputedStyle:()=>({overflowY}),addEventListener(){},requestAnimationFrame(){},setTimeout(fn){fn();}};
+  installDialogViewport(win,doc);
+  listeners.focusout.forEach(fn=>fn({}));
+  return scrolled;
+ };
+ assert.deepEqual(run('visible'),[],'desktop: opening a row menu dialog must not jump to the top');
+ assert.deepEqual(run('hidden'),[[0,0]],'phone: stuck iOS scroll is still reset');
+});

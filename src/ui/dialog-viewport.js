@@ -38,6 +38,13 @@ function isSheetEditable(field){
 }
 export function installDialogViewport(win=window,doc=document){
   let scheduled=false,lastHeight=null,lastTop=null,lastKeyboard=null;
+  // iOS Safari can leave window.scrollY > 0 after the keyboard closes on the phone layout's overflow:hidden page.
+  // On wider screens the document itself scrolls, so a non-zero scrollY is the user's reading position: keep it.
+  const resetStuckScroll=()=>{
+    if(!((win.scrollY||win.pageYOffset||0)>0))return;
+    if(win.getComputedStyle&&win.getComputedStyle(doc.documentElement).overflowY!=='hidden')return;
+    win.scrollTo?.(0,0);
+  };
   const update=()=>{
     scheduled=false;
     const bounds=viewportBounds(win),root=doc.documentElement;
@@ -47,8 +54,7 @@ export function installDialogViewport(win=window,doc=document){
     if(heightPx!==lastHeight){lastHeight=heightPx;root.style.setProperty('--dialog-viewport',heightPx+'px');}
     if(topPx!==lastTop){lastTop=topPx;root.style.setProperty('--dialog-viewport-top',topPx+'px');}
     if(bounds.keyboard!==lastKeyboard){lastKeyboard=bounds.keyboard;root.classList.toggle('keyboard-open',bounds.keyboard);}
-    // iOS Safari can leave window.scrollY > 0 after the keyboard closes on an overflow:hidden body.
-    if(wasKeyboard&&!bounds.keyboard&&((win.scrollY||win.pageYOffset||0)>0))win.scrollTo?.(0,0);
+    if(wasKeyboard&&!bounds.keyboard)resetStuckScroll();
     const field=doc.activeElement;
     // Only fields that bring up the keyboard; a <select> opens a picker, scrolling for it only made the sheet jump.
     const container=activeScrollContainer(field);
@@ -72,6 +78,6 @@ export function installDialogViewport(win=window,doc=document){
     doc.documentElement.classList.add('field-focus');
     if(delta)container.scrollTop+=delta;
   });
-  doc.addEventListener('focusout',()=>{win.setTimeout(()=>{const f=doc.activeElement;if(!isSheetEditable(f)){doc.documentElement.classList.remove('field-focus');if(!lastKeyboard&&((win.scrollY||win.pageYOffset||0)>0))win.scrollTo?.(0,0);}},150);});
+  doc.addEventListener('focusout',()=>{win.setTimeout(()=>{const f=doc.activeElement;if(!isSheetEditable(f)){doc.documentElement.classList.remove('field-focus');if(!lastKeyboard)resetStuckScroll();}},150);});
   update();
 }
