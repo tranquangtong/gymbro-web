@@ -4,8 +4,8 @@ import {classifyExercise} from './dashboard.js';
 
 const GROUP_OF_MUSCLE={
   'Ngực':'Ngực','Lưng':'Lưng','Lưng dưới':'Lưng','Lưng trên':'Lưng',
-  'Vai':'Vai','Vai giữa':'Vai','Vai sau':'Vai','Tay trước':'Tay','Tay sau':'Tay',
-  'Đùi trước':'Chân','Đùi sau':'Chân','Mông':'Chân','Bắp chân':'Chân',
+  'Vai':'Vai','Vai trước':'Vai','Vai giữa':'Vai','Vai sau':'Vai','Tay trước':'Tay','Tay sau':'Tay',
+  'Đùi trước':'Chân','Đùi sau':'Chân','Đùi trong':'Chân','Mông':'Chân','Bắp chân':'Chân',
   'Core':'Bụng','Tim mạch':'Cardio'
 };
 

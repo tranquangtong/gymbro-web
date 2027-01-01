@@ -193,7 +193,7 @@ export function createQuickUI(env){
     const row=x=>{
       const last=[x.key,...(x.aliases||[]).map(exerciseKey)].map(k=>logs.get(k)).filter(Boolean).sort((a,b)=>b.date.localeCompare(a.date))[0];
       const group=choiceGroup(x),muscle=classifyExercise({exercise:x.name,kind:x.kind}).muscles[0],on=Boolean(picked)&&x.key===picked;
-      const meta=[current.name===RECENT_GROUP?group:group===muscle||['Cardio','Bụng'].includes(group)?'':muscle,['assisted','bodyweight'].includes(x.kind)?KINDS[x.kind]:'',last?'Lần trước '+last.text:'Chưa tập'].filter(Boolean).join(' · ');
+      const meta=[current.name===RECENT_GROUP?group:group===muscle||['Cardio','Bụng'].includes(group)?'':muscle,['assisted','bodyweight'].includes(x.kind)?KINDS[x.kind]:'',last?'Lần trước '+last.text:'Chưa tập'].filter(Boolean).join(' · ').replace(/(\d) (kg|reps|set|phút)/g,'$1\u00a0$2').replace(/–/g,'\u2060–\u2060');
       return `<li><button type="button" class="exercise-row" data-quick="insert-exercise" data-exercise="${esc(x.key)}" aria-pressed="${on}"><span><b>${esc(x.name)}</b><small>${esc(meta)}</small></span>${on?CHECK_SVG:''}</button></li>`;
     };
     return `<div class="muscle-groups" role="group" aria-label="Nhóm cơ">${groups.map(g=>`<button type="button" class="muscle-group" data-quick="muscle-group" data-group="${esc(g.name)}" aria-pressed="${g===current}">${esc(g.name)}${g.name===RECENT_GROUP?'':` <small>${g.choices.length}</small>`}</button>`).join('')}</div><ul class="exercise-rows" aria-label="Bài tập: ${esc(current.name)}">${current.choices.map(row).join('')}</ul>`;

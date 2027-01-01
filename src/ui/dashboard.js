@@ -225,17 +225,25 @@ export function classifyExercise(row){
  const rules=[
   [/roman chair|back extension|hyper ?extension|lung duoi/,'support',['Lưng dưới','Mông']],
   [/face pull|reverse fly|reverse pec deck|rear delt|vai sau/,'support',['Vai sau','Lưng trên']],
-  [/crunch|cable rotation|wood ?chop|russian twist|pallof|plank|sit up|leg raise|gap bung|xoay bung/,'support',['Core']],
-  [/lateral raise|nang vai ngang/,'support',['Vai giữa']],
+  [/crunch|cable rotation|wood ?chop|russian twist|pallof|plank|sit up|leg raise|knee raise|knee tuck|toes? to bar|side bends?|oblique|ab wheel|roll ?out|hollow|dead ?bug|mountain climber|gap bung|xoay bung/,'support',['Core']],
+  [/front raise|plate raise|overhead raise|nang vai truoc/,'support',['Vai trước']],
+  [/lateral raise|side raise|shoulder fl(?:y|ye|ys|yes|ies)\b|upright row|nang vai ngang/,'support',['Vai giữa']],
+  [/shrug|cau vai/,'support',['Lưng trên']],
   [/bicep|hammer curl|cuon tay/,'support',['Tay trước']],
   [/tricep|pushdown|skull crusher|duoi tay/,'support',['Tay sau']],
-  [/chin up|chinup|pull up|pullup|pulldown|pull down|row|keo xa|keo lung/,'upper',['Lưng','Tay trước']],
+  [/chin up|chinup|pull up|pullup|pulldown|pull down|pull ?over|high pull|\brows?\b|keo xa|keo lung/,'upper',['Lưng','Tay trước']],
   [/^(?:machine chest fly|standing high to low chest fly|pec deck(?: fly)?|(?:high to low )?cable fly)$/,'upper',['Ngực']],
   [/bench press|chest|push up|pushup|pec fly|cable fly|dips|dip|hit dat|nguc|\b(?:hex|squeeze) press\b/,'upper',['Ngực','Tay sau']],
-  [/shoulder press|overhead press|military press|day vai/,'upper',['Vai','Tay sau']],
-  [/squat|leg press|lunge|split squat|step up|leg extension|dui truoc/,'lower',['Đùi trước','Mông']],
-  [/deadlift|leg curl|hamstring|hip thrust|glute|dui sau/,'lower',['Đùi sau','Mông']],
-  [/calf|bap chan/,'lower',['Bắp chân']]
+  [/shoulder press|overhead press|military press|arnold|day vai/,'upper',['Vai','Tay sau']],
+  [/abduct|dang dui|dang hong/,'lower',['Mông']],
+  [/adduct|khep dui|khep hong/,'lower',['Đùi trong']],
+  [/squat|leg press|lunge|split squat|bulgarian|wall sit|step up|leg extension|dui truoc/,'lower',['Đùi trước','Mông']],
+  [/(?:kettlebell|kb|dumbbell) swing|hip raise|hip extension|donkey kick|glute/,'lower',['Mông','Đùi sau']],
+  [/deadlift|leg curl|nordic|good morning|hamstring|hip thrust|dui sau/,'lower',['Đùi sau','Mông']],
+  [/calf|bap chan/,'lower',['Bắp chân']],
+  // Generic words last: every specific curl or fly above wins first.
+  [/\bcurls?\b/,'support',['Tay trước']],
+  [/\bfl(?:y|ye|ys|yes|ies)\b/,'upper',['Ngực']]
  ];
  for(const [pattern,area,muscles] of rules)if(pattern.test(t))return {area,muscles};
  return {area:'unknown',muscles:[]};

@@ -12,6 +12,18 @@ test('muscleGroupOf maps the first classified muscle',()=>{
   assert.equal(muscleGroupOf(cardio),'Cardio');
 });
 
+test('Everyday machine, dumbbell and kettlebell names all get a muscle group',()=>{
+  const cases={
+    'Chân':['kettlebell swing','abductor','adductor','hip adduction machine','hip abduction machine','Good morning','Glute bridge','Nordic curl','Narrow stance leg press'],
+    'Vai':['overhead plate raise','cable front raise','dumbbells shoulder fly','dumbbells arnold press','plate front raise','dumbbell front raise','Upright row'],
+    'Bụng':['dumbbell side bends','hanging knee raise','Ab wheel rollout','Leg raise'],
+    'Lưng':['single arm high pull machine','Dumbbell pullover','Barbell rows','Shrugs'],
+    'Ngực':['Dumbbell fly','Incline dumbbell flyes','Narrow grip bench press'],
+    'Tay':['Preacher curl','Hammer curl','Triceps kickback']
+  };
+  for(const [group,names] of Object.entries(cases))for(const name of names)assert.equal(muscleGroupOf(row(name)),group,name);
+});
+
 test('autoDayType picks the group with most sets, first one on a tie',()=>{
   assert.equal(autoDayType([row('Bench press',2),row('Squat',3),cardio]),'Chân');
   assert.equal(autoDayType([row('Squat',2),row('Bench press',2)]),'Chân');
