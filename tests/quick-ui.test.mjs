@@ -115,9 +115,9 @@ test('Exercise chip fills the compact form with the correct kind and date withou
  const c=composer(t);
  c.state.data.WebWorkouts=[{exercise:'Assisted chin up',kind:'assisted',date:'2026-10-31'}];
  await c.ui.open('workouts');
- assert.match(c.dialog.innerHTML,/Bài tập quen/);
+ assert.match(c.dialog.innerHTML,/data-group="Gần đây" aria-pressed="true"/);
  c.values.set('#compact-kg',{value:'80'});
- const [,key]=c.dialog.innerHTML.match(/data-exercise="([^"]+)" title="Assisted chin up ·/);
+ const [,key]=c.dialog.innerHTML.match(/data-exercise="([^"]+)" aria-pressed="false"><span><b>Assisted chin up</);
  c.click('insert-exercise',{exercise:key});
  assert.match(c.dialog.innerHTML,/id="compact-exercise"[^>]*value="Assisted chin up"/);
  assert.match(c.dialog.innerHTML,/value="assisted" selected/);
@@ -589,7 +589,9 @@ test('Normal workout estimate dialog has no Groq button even for admin with unkn
  pickerC.state.data.WebWorkouts=[];
  pickerC.state.data.ExerciseLibrary=[{id:'ex1',name:'Mini stepper',aliases:[],kind:'cardio',group:'cardio',met:5.5,minutes_per_set:'',source:'groq',source_note:'',updated_at:'2026-11-01T07:00:00Z'}];
  await pickerC.ui.open('workouts');
- assert.match(pickerC.dialog.innerHTML,/Mini stepper/);
+ const picker={innerHTML:''};pickerC.values.set('#exercise-picker',picker);
+ pickerC.click('muscle-group',{group:'Cardio'});
+ assert.match(picker.innerHTML,/Mini stepper/);
 });
 
 test('estimate-workouts-groq auto-runs sequentially for unknown exercises only, retries on error, handles known-only days, and saves on Áp dụng without duplicates',async t=>{
@@ -717,4 +719,23 @@ test('Opening meal composer updates food library in place after loadFoods resolv
  assert.match(quickFoodsEl.innerHTML,/Ức gà nướng/);
  assert.equal(sugEl.hidden,false,'inline suggestions refresh with newly loaded foods');
  assert.match(sugEl.innerHTML,/Ức gà nướng/);
+});
+
+test('Muscle group buttons switch the picker without touching the form, and typing a group finds its exercises',async t=>{
+ const c=composer(t);
+ await c.ui.open('workouts');
+ const picker={innerHTML:''},suggestions={hidden:true,innerHTML:''};
+ c.values.set('#exercise-picker',picker);c.values.set('#exercise-suggestions',suggestions);
+ const before=c.dialog.innerHTML;
+ c.click('muscle-group',{group:'Chân'});
+ assert.equal(c.dialog.innerHTML,before);
+ assert.match(picker.innerHTML,/data-group="Chân" aria-pressed="true"/);
+ assert.match(picker.innerHTML,/<b>Squat<\/b>/);assert.doesNotMatch(picker.innerHTML,/<b>Lat pulldown<\/b>/);
+ const input={id:'compact-exercise',value:'vai'};c.values.set('#compact-exercise',input);
+ c.dialogEvents.input({target:input});
+ assert.match(suggestions.innerHTML,/Lateral raise/);assert.doesNotMatch(suggestions.innerHTML,/Squat/);
+ c.values.clear();
+ c.click('insert-exercise',{exercise:'lateralraise'});
+ assert.match(c.dialog.innerHTML,/data-group="Vai" aria-pressed="true"/);
+ assert.match(c.dialog.innerHTML,/data-exercise="lateralraise" aria-pressed="true"/);
 });

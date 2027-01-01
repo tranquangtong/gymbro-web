@@ -1,4 +1,4 @@
-<!-- architecture: 9bed13a8b9f9e81d2662b8024cd0ed079aaf0ba1 -->
+<!-- architecture: 085eb5a363850f5f292429a275aa2b756ab54540 -->
 # GymBro Web Architecture
 
 GymBro is a zero-build static ES-module PWA for daily nutrition, workout, and body-progress logging, backed by a Cloudflare Worker API + D1 database and Firebase Authentication.
@@ -36,6 +36,7 @@ Both the browser app (`src/app.js`) and the Worker (`worker/src/index.js`, `work
 | Access control, session expiry, and macro/energy targets | `src/data/access.js` |
 | Dashboard charts, macro dials, and workout insights | `src/ui/dashboard.js` |
 | Quick-add meal/workout modal and AI estimate UI | `src/ui/quick-ui.js`, `src/core/quick.js` |
+| Exercise picker by muscle group (shared grouping with Giáo Án HLV) | `src/ui/exercise-library.js`, `muscleGroupOf` in `src/ui/coach-days.js` |
 | Trainer/client views, admin user list, and coach notes | `src/ui/roles-ui.js`, `src/ui/notes-fab.js`, `src/ui/coach-plan.js` |
 | Onboarding flow and role selection | `src/ui/onboarding.js` |
 | PWA offline caching and update checks | `sw.js`, `src/ui/update-check.js` |

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {exerciseChoices,exerciseForm} from '../src/ui/exercise-library.js';
+import {exerciseChoices,exerciseForm,exerciseGroups,lastLogs} from '../src/ui/exercise-library.js';
 import {classifyExercise} from '../src/ui/dashboard.js';
 import {EXERCISES,EXERCISE_KINDS,exerciseKey} from '../src/core/core.js';
 
@@ -112,4 +112,34 @@ test('A library alias merges history and the matching built-in into one choice',
  const choices=exerciseChoices(rows,date,exercises);
  assert.deepEqual(choices[0],{key:'treadmillwalking',name:'Treadmill walking',aliases:['Đi bộ'],kind:'cardio',recent:true});
  assert.ok(!choices.some(choice=>choice.key===exerciseKey('Đi bộ')));
+});
+
+test('Picker groups follow Giáo Án HLV, hide empty groups and keep unclassified exercises under Khác',()=>{
+ const fresh=exerciseGroups(exerciseChoices([]));
+ assert.deepEqual(fresh.map(g=>g.name),['Ngực','Lưng','Vai','Tay','Chân','Bụng','Cardio']);
+ assert.deepEqual(fresh.find(g=>g.name==='Bụng').choices.map(x=>[x.name,x.kind]),[['Cable crunch','strength'],['Leg raise','bodyweight']]);
+ assert.equal(fresh.reduce((n,g)=>n+g.choices.length,0),EXERCISES.length);
+ const used=exerciseGroups(exerciseChoices([{exercise:'Động tác lạ',kind:'strength',date:'2026-12-01'}]));
+ assert.equal(used[0].name,'Gần đây');
+ assert.deepEqual(used.at(-1),{name:'Khác',choices:used[0].choices});
+});
+
+test('Last-session text merges one day of sets and ignores later, deleted and rest rows',()=>{
+ const set=(...s)=>JSON.stringify(s.map(([weight_kg,reps])=>({weight_kg,reps})));
+ const logs=lastLogs([
+  {exercise:'Squat',kind:'strength',date:'2026-12-20',sets_json:set([40,8])},
+  {exercise:'Squat',kind:'strength',date:'2026-12-24',sets_json:set([50,8],[50,8])},
+  {exercise:'squat',kind:'strength',date:'2026-12-24',sets_json:set([50,8])},
+  {exercise:'Squat',kind:'strength',date:'2026-12-30',sets_json:set([99,1])},
+  {exercise:'Squat',kind:'strength',date:'2026-12-25',deleted:true,sets_json:set([99,1])},
+  {exercise:'Kneeling easy chin-up',kind:'assisted',date:'2026-12-23',sets_json:set([30,8],[25,10])},
+  {exercise:'Leg raise',kind:'bodyweight',date:'2026-12-23',sets_json:set(['',12])},
+  {exercise:'Đi bộ',kind:'cardio',date:'2026-12-23',duration_min:30}
+ ],'2026-12-25');
+ assert.match(logs.get(exerciseKey('Squat')).text,/^24\/12 · /);
+ const text=name=>logs.get(exerciseKey(name)).text.replace(/^\S+ · /,'');
+ assert.equal(text('Squat'),'3 × 8 · 50 kg');
+ assert.equal(text('Kneeling easy chin-up'),'2 set · 8–10 reps · 25–30 kg trợ lực');
+ assert.equal(text('Leg raise'),'1 × 12');
+ assert.equal(text('Đi bộ'),'30 phút');
 });

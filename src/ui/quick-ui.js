@@ -1,5 +1,6 @@
 import {isWalking,walkingSettings,applyWalkingSettings} from '../core/walking.js';
-import {exerciseChoices,exerciseForm} from './exercise-library.js';
+import {choiceGroup,exerciseChoices,exerciseForm,exerciseGroups,lastLogs,RECENT_GROUP} from './exercise-library.js';
+import {classifyExercise} from './dashboard.js';
 import {debounce} from './lazy.js';
 import {quotaMessage} from '../data/errors.js';
 import {isAdmin} from '../data/firebase.js';
@@ -185,16 +186,28 @@ export function createQuickUI(env){
     syncUnits();
     if(ctx.food)renderNameSuggestions('compact-food');
   }
-  function exercisePicker(){
-    const choices=exerciseChoices(getState().data.WebWorkouts,ctx.date,exerciseLib());
-    const chip=x=>btn('+ '+esc(x.name),'insert-exercise','chip-button',`data-exercise="${esc(x.key)}" title="${esc(x.name+' · '+KINDS[x.kind])}"`);
-    return `<section class="exercise-picker" aria-label="Bài tập quen"><p class="section-label">Bài tập quen</p><div class="exercise-chips">${choices.slice(0,6).map(chip).join('')}</div><details class="exercise-library"><summary>Tất cả bài tập (${choices.length})</summary><div class="exercise-library-list">${choices.map(x=>`<div>${chip(x)}<small>${esc(KINDS[x.kind])}</small></div>`).join('')}</div></details></section>`;
+  const currentChoices=()=>exerciseChoices(getState().data.WebWorkouts,ctx.date,exerciseLib());
+  function pickerContent(){
+    const choices=currentChoices(),groups=exerciseGroups(choices),current=groups.find(g=>g.name===ctx.muscle)||groups[0];
+    const logs=lastLogs(getState().data.WebWorkouts,ctx.date,v=>fmt(v,1)),picked=exerciseKey(ctx.exercise||'');
+    const row=x=>{
+      const last=[x.key,...(x.aliases||[]).map(exerciseKey)].map(k=>logs.get(k)).filter(Boolean).sort((a,b)=>b.date.localeCompare(a.date))[0];
+      const group=choiceGroup(x),muscle=classifyExercise({exercise:x.name,kind:x.kind}).muscles[0],on=Boolean(picked)&&x.key===picked;
+      const meta=[current.name===RECENT_GROUP?group:group===muscle||['Cardio','Bụng'].includes(group)?'':muscle,['assisted','bodyweight'].includes(x.kind)?KINDS[x.kind]:'',last?'Lần trước '+last.text:'Chưa tập'].filter(Boolean).join(' · ');
+      return `<li><button type="button" class="exercise-row" data-quick="insert-exercise" data-exercise="${esc(x.key)}" aria-pressed="${on}"><span><b>${esc(x.name)}</b><small>${esc(meta)}</small></span>${on?CHECK_SVG:''}</button></li>`;
+    };
+    return `<div class="muscle-groups" role="group" aria-label="Nhóm cơ">${groups.map(g=>`<button type="button" class="muscle-group" data-quick="muscle-group" data-group="${esc(g.name)}" aria-pressed="${g===current}">${esc(g.name)}${g.name===RECENT_GROUP?'':` <small>${g.choices.length}</small>`}</button>`).join('')}</div><ul class="exercise-rows" aria-label="Bài tập: ${esc(current.name)}">${current.choices.map(row).join('')}</ul>`;
   }
+  const exercisePicker=()=>`<section class="exercise-picker" id="exercise-picker" aria-label="Chọn bài tập theo nhóm cơ">${pickerContent()}</section>`;
+  function refreshPicker(){const el=$('#exercise-picker');if(el)el.innerHTML=pickerContent();}
   function renderNameSuggestions(id){
     const meal=id==='compact-food',target=$(meal?'#food-suggestions':'#exercise-suggestions');if(!target)return;
     const query=norm(meal?ctx.food:ctx.exercise),key=meal?'':exerciseKey(ctx.exercise);
-    const all=meal?(library.length?library:DEFAULT_FOODS):exerciseChoices(getState().data.WebWorkouts,ctx.date,exerciseLib());
-    const matches=query?all.filter(x=>norm(x.name).includes(query)||(key&&x.key.includes(key))).slice(0,5):[];
+    const all=meal?(library.length?library:DEFAULT_FOODS):currentChoices();
+    let matches=query?all.filter(x=>norm(x.name).includes(query)||(key&&x.key.includes(key))):[];
+    // Typing a muscle group ("vai") also lists its exercises, after the name matches.
+    if(!meal&&query)matches=[...new Set([...matches,...all.filter(x=>norm(choiceGroup(x))===query)])];
+    matches=matches.slice(0,meal?5:8);
     target.hidden=!matches.length;
     target.innerHTML=matches.map(x=>meal?btn(esc(x.name),'insert-food','suggestion-button',`data-id="${esc(x.id)}"`):btn(`<span>${esc(x.name)}</span><small>${esc(KINDS[x.kind])}</small>`,'insert-exercise','suggestion-button',`data-exercise="${esc(x.key)}"`)).join('');
   }
@@ -220,7 +233,7 @@ export function createQuickUI(env){
   function drawCompose(){
     const meal=ctx.type==='meals',known=library.length?library:DEFAULT_FOODS,walking=ctx.kind==='cardio'&&isWalking(ctx.exercise);
     const form=meal?`<div class="compact-fields meal-fields"><div class="name-field-group"><label class="field">Món ăn<input id="compact-food" autocomplete="off" value="${esc(ctx.food||'')}" placeholder="Chọn món quen hoặc nhập tên món"></label><div id="food-suggestions" class="inline-suggestions" role="group" aria-label="Gợi ý món ăn" hidden></div></div><div class="field amount-field"><span id="amount-label">Khẩu phần</span><div class="amount-row"><input id="compact-amount" type="number" inputmode="decimal" value="${esc(ctx.amount||1)}" min="0.1" max="100000" step="any" aria-labelledby="amount-label"><select id="compact-unit" aria-label="Đơn vị khẩu phần" data-key="${esc(unitChoices().map(([k,v])=>k+v).join('|'))}">${unitOptions()}</select></div></div></div>`:
-      `<div class="compact-fields workout-fields"><div class="name-field-group">${field('Bài tập','compact-exercise',ctx.exercise||'','text','autocomplete="off" placeholder="Chọn bài quen hoặc nhập tên bài"')}<div id="exercise-suggestions" class="inline-suggestions" role="group" aria-label="Gợi ý bài tập" hidden></div></div><div class="field-row workout-numbers">${ctx.kind==='cardio'?field('Phút','compact-duration',ctx.duration,'number','inputmode="decimal" min="0.1" max="1440" step="0.1"')+(walking?field('Độ dốc (%)','compact-incline',ctx.incline??'','number','inputmode="decimal" min="0" max="40" step="0.1"')+field('Tốc độ (kph)','compact-speed',ctx.speed??'','number','inputmode="decimal" min="0.1" max="25" step="0.1"'):''):ctx.kind==='rest'?'':field('Set','compact-count',ctx.count||3,'number','inputmode="numeric" min="1" max="50" step="1"')+field('Reps','compact-reps',ctx.reps||12,'number','inputmode="numeric" min="1" max="1000" step="1"')+(field(ctx.kind==='assisted'?'Kg trợ lực':ctx.kind==='bodyweight'?'Kg tạ thêm':'Kg','compact-kg',ctx.kg,'number','inputmode="decimal" min="0" max="2000" step="0.1"'+(ctx.kind==='bodyweight'?' placeholder="Không có"':'')))}</div></div>`;
+      `<div class="compact-fields workout-fields"><div class="name-field-group">${field('Bài tập','compact-exercise',ctx.exercise||'','text','autocomplete="off" placeholder="Nhập tên hoặc chọn bên dưới"')}<div id="exercise-suggestions" class="inline-suggestions" role="group" aria-label="Gợi ý bài tập" hidden></div></div><div class="field-row workout-numbers">${ctx.kind==='cardio'?field('Phút','compact-duration',ctx.duration,'number','inputmode="decimal" min="0.1" max="1440" step="0.1"')+(walking?field('Độ dốc (%)','compact-incline',ctx.incline??'','number','inputmode="decimal" min="0" max="40" step="0.1"')+field('Tốc độ (kph)','compact-speed',ctx.speed??'','number','inputmode="decimal" min="0.1" max="25" step="0.1"'):''):ctx.kind==='rest'?'':field('Set','compact-count',ctx.count||3,'number','inputmode="numeric" min="1" max="50" step="1"')+field('Reps','compact-reps',ctx.reps||12,'number','inputmode="numeric" min="1" max="1000" step="1"')+(field(ctx.kind==='assisted'?'Kg trợ lực':ctx.kind==='bodyweight'?'Kg tạ thêm':'Kg','compact-kg',ctx.kg,'number','inputmode="decimal" min="0" max="2000" step="0.1"'+(ctx.kind==='bodyweight'?' placeholder="Không có"':'')))}</div></div>`;
     const photos=meal?`<details class="compose-food-library"><summary>Món quen &amp; thư viện</summary><div class="quick-foods">${known.slice(0,6).map(f=>btn('+ '+esc(f.name),'insert-food','chip-button',`data-id="${esc(f.id)}"`)).join('')}${btn('Thư viện món','library','text-button')}</div></details><div class="photo-tools"><label class="button upload-label">${icon('plus')}Thêm ảnh<input class="sr-only" type="file" id="meal-photo" accept="image/*" multiple></label><label class="button upload-label">${icon('camera')}Chụp ảnh<input class="sr-only" type="file" id="meal-camera" accept="image/*" capture="environment"></label><span class="subtle">Tối đa 3 ảnh · tự xóa sau 7 ngày</span></div><div class="photo-strip">${ctx.photos.map((p,i)=>`<figure><img src="${p.data_url}" alt="Ảnh bữa ăn ${i+1}"><button data-quick="remove-photo" data-index="${i}" aria-label="Bỏ ảnh ${i+1}">×</button></figure>`).join('')}</div>`:exercisePicker();
     frame(meal?'Ghi ăn uống':'Ghi tập luyện',`<div class="compose-meta">${field('Ngày','quick-date',ctx.date,'date')}${meal?select('Bữa','quick-meal',MEALS,ctx.meal):select('Loại bài','compact-kind',KINDS,ctx.kind||'strength')}</div>${form}${photos}<div id="quick-preview">${ctx.preview?preview(ctx.preview,ctx.type):''}</div><div class="form-actions">${btn('Xem trước','parse',ctx.preview?'':'primary')}${ctx.preview?btn('Lưu '+ctx.preview.length+' mục','save','primary'):''}${btn('Chi tiết','detailed','text-button')}</div>`,'',true);
   }
@@ -595,8 +608,17 @@ export function createQuickUI(env){
     if(a==='insert-food'){rememberCompose();const f=(library.length?library:DEFAULT_FOODS).find(f=>f.id===el.dataset.id);ctx.food=f.name;ctx.amount=1;ctx.unit='serving';ctx.preview=null;return drawCompose();}
     if(a==='insert-exercise'){
       if(ctx?.view!=='compose'||ctx.type!=='workouts')return;
-      rememberCompose();const choice=exerciseChoices(getState().data.WebWorkouts,ctx.date,exerciseLib()).find(x=>x.key===el.dataset.exercise);
-      if(!choice)return;Object.assign(ctx,exerciseForm(choice),{method:'form',preview:null,incline:'',speed:''});return drawCompose();
+      rememberCompose();const choices=currentChoices(),choice=choices.find(x=>x.key===el.dataset.exercise);
+      if(!choice)return;
+      const groups=exerciseGroups(choices),shown=groups.find(g=>g.name===ctx.muscle)||groups[0];
+      if(!shown.choices.includes(choice))ctx.muscle=choiceGroup(choice);
+      Object.assign(ctx,exerciseForm(choice),{method:'form',preview:null,incline:'',speed:''});drawCompose();
+      $('#exercise-picker .exercise-row[aria-pressed="true"]')?.focus({preventScroll:true});return;
+    }
+    if(a==='muscle-group'){
+      if(ctx?.view!=='compose'||ctx.type!=='workouts')return;
+      syncComposeFields();ctx.muscle=el.dataset.group;refreshPicker();
+      $('#exercise-picker .muscle-group[aria-pressed="true"]')?.focus({preventScroll:true});return;
     }
     if(a==='remove-photo'){rememberCompose();ctx.photos.splice(Number(el.dataset.index),1);return drawCompose();}
     if(a==='calculate-workout')return calculateWorkout();if(a==='generate-prompt')return generatePrompt();
@@ -665,7 +687,7 @@ export function createQuickUI(env){
   });
   dialog.addEventListener('input',e=>{
     if(readOnly())return;
-    if(ctx?.view==='compose'){syncComposeFields();schedulePersistCompose();if(['compact-food','compact-exercise'].includes(e.target.id))renderNameSuggestions(e.target.id);if(e.target.id==='compact-food')syncUnits();if(!['photo-target'].includes(e.target.id)){ctx.preview=null;const preview=$('#quick-preview');if(preview)preview.innerHTML='';dialog.querySelector('[data-quick="save"]')?.remove();}}
+    if(ctx?.view==='compose'){syncComposeFields();schedulePersistCompose();if(['compact-food','compact-exercise'].includes(e.target.id))renderNameSuggestions(e.target.id);if(['compact-exercise','quick-date'].includes(e.target.id))refreshPicker();if(e.target.id==='compact-food')syncUnits();if(!['photo-target'].includes(e.target.id)){ctx.preview=null;const preview=$('#quick-preview');if(preview)preview.innerHTML='';dialog.querySelector('[data-quick="save"]')?.remove();}}
     if(e.target.id==='estimate-output'){estimate.text=e.target.value;schedulePersistEstimate();estimate.result=null;dialog.querySelector('[data-quick="apply-estimate"]')?.remove();}
     if(e.target.id==='session-minutes'&&estimate?.q){estimate.sessionMinutes=e.target.value;estimate.q=null;estimate.result=null;drawEstimate();}
   });

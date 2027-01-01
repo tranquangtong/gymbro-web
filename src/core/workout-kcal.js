@@ -47,7 +47,7 @@ export function strengthPreset(row){
   [/roman chair|back extension|hyper ?extension|lung duoi/,'calisthenics',3.8,1.6],
   [/\bface ?pulls?\b/,'upper_isolation',3.5,2.4],
   [/curl|extension|pushdown|lateral raise|\b(?:flye?s?|pec deck|squeeze)\b/,'upper_isolation',3.5,2],
-  [/sit up|push up|pushup|plank|crunch|rotation/,'calisthenics',3.8,1.6],
+  [/sit up|push up|pushup|plank|crunch|leg raise|rotation/,'calisthenics',3.8,1.6],
   [/machine/,'machine_general',3.8,2.1]
  ])if(pattern.test(t))return {group,met,minutes};
  return {group:'strength_general',met:4.2,minutes:2.3};

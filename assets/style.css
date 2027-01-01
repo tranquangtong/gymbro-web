@@ -617,16 +617,26 @@ dialog::backdrop{background:var(--scrim)}
 }
 
 
-/* Recent exercise chips stay in one swipeable row so the sheet stays compact. */
+/* Exercise picker: muscle groups (same as Giáo Án HLV), then the exercises of one group. */
 .exercise-picker{min-width:0;margin:4px 0 12px}
-.exercise-picker .section-label{margin:0 0 8px;font-size:14px}
-.exercise-chips{display:flex;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;padding:2px 2px 8px}
-.exercise-chips .chip-button{flex:0 0 auto;max-width:220px;overflow-wrap:anywhere}
-.exercise-library>summary{cursor:pointer;min-height:44px;align-content:center;color:var(--accent);font-size:14px;font-weight:600}
-.exercise-library-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-height:220px;overflow-y:auto;padding:4px}
-.exercise-library-list>div{min-width:0}
-.exercise-library-list .chip-button{width:100%;overflow-wrap:anywhere}
-.exercise-library-list small{display:block;padding:3px 8px;font-size:12px;color:var(--muted)}
+.muscle-groups{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 0 12px}
+.muscle-group{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 4px;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--ink);font-size:15px;font-weight:500;white-space:nowrap}
+.muscle-group small{font-size:13px;font-weight:400;color:var(--muted);font-variant-numeric:tabular-nums}
+.muscle-group:hover{background:var(--surface-2)}
+.muscle-group[aria-pressed=true]{background:var(--accent-tint);border-color:var(--accent);font-weight:600}
+.muscle-group[aria-pressed=true] small{color:var(--ink)}
+.exercise-rows{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;align-content:start;min-height:180px}
+.exercise-row{display:flex;align-items:center;gap:8px;width:100%;min-height:60px;padding:8px 12px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);text-align:left}
+.exercise-row>span{flex:1;min-width:0}
+.exercise-row b{display:block;font-size:15px;font-weight:500;line-height:1.35;overflow-wrap:anywhere}
+.exercise-row small{display:block;font-size:13px;line-height:1.4;color:var(--muted);font-variant-numeric:tabular-nums}
+.exercise-row:hover{background:var(--surface-2)}
+.exercise-row[aria-pressed=true]{background:var(--accent-tint);border-radius:10px;border-color:transparent}
+.exercise-row[aria-pressed=true] b{font-weight:600}
+.exercise-row[aria-pressed=true] small{color:var(--ink)}
+.exercise-row svg{color:var(--accent)}
+.muscle-group:focus-visible,.exercise-row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+@media(max-width:600px){.exercise-rows{grid-template-columns:minmax(0,1fr);min-height:360px}}
 
 
 /* Protein has its own aligned gram panel: never plot grams on a kcal axis. */
@@ -679,7 +689,6 @@ dialog::backdrop{background:var(--scrim)}
  #quick-dialog .form-actions .button{flex:1;padding:10px 12px;font-size:15px;min-height:44px}
  #quick-dialog .form-actions .text-button{flex:0 0 auto;margin-left:0;font-size:14px}
  #quick-dialog .compose-meta{gap:10px}
- #quick-dialog .exercise-chips .chip-button{font-size:14px;max-width:200px}
  #quick-dialog .quick-content input[type=date]{max-width:100%;appearance:none;-webkit-appearance:none;min-height:44px}
  #editor.log-editor .set-head,#editor.log-editor .set-row{grid-template-columns:28px minmax(0,1fr) minmax(0,1fr) 40px;gap:6px}
  #editor.log-editor .preset-row{margin:0 0 10px}
@@ -1340,7 +1349,7 @@ body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 /* Off-screen rendering deferral for long lists and below-the-fold day log (never above the fold).
    Relax containment while an inline row menu is open so its dropdown is never clipped. */
 .archive-entry{content-visibility:auto;contain-intrinsic-size:auto 56px}
-.library-row,.exercise-library-list>div{content-visibility:auto;contain-intrinsic-size:auto 64px}
+.library-row{content-visibility:auto;contain-intrinsic-size:auto 64px}
 @supports selector(:has(*)){
   .history-day:not(:has(.row-menu[open])){content-visibility:auto;contain-intrinsic-size:auto 72px}
   .day-log-card:not(:has(.row-menu[open])){content-visibility:auto;contain-intrinsic-size:auto 320px}

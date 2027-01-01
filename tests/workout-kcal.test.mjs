@@ -43,7 +43,9 @@ test('Built-in exercises resolve to the expected strength preset groups',()=>{
   'Đi bộ':'strength_general',
   'Đạp xe':'strength_general',
   'Bắn cung':'strength_general',
-  'Roman chair (lưng dưới)':'calisthenics'
+  'Roman chair (lưng dưới)':'calisthenics',
+  'Cable crunch':'calisthenics',
+  'Leg raise':'calisthenics'
  });
 });
 test('Machine chest fly estimates kcal from the isolation preset with no logged duration',()=>{
